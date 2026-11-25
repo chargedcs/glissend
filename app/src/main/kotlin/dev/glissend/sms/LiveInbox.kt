@@ -3,6 +3,7 @@ package dev.glissend.sms
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
 import dev.glissend.ui.TextMessage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -63,9 +65,13 @@ internal fun LiveInbox(
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val store = remember(context) { SmsStore(context) }
-    var conversations by remember { mutableStateOf(emptyList<Conversation>()) }
-    var messages by remember { mutableStateOf(emptyList<TextMessage>()) }
+    val searchField = remember { TextFieldState() }
+    val query = searchField.text.toString().trim()
+    var conversations by remember(query) { mutableStateOf(SmsPage<Conversation>()) }
+    var messages by remember { mutableStateOf(SmsPage<TextMessage>()) }
+    var conversationLimit by remember(query) { mutableIntStateOf(60) }
     var selected by remember { mutableStateOf<Conversation?>(null) }
+    var threadLimit by remember(selected?.id) { mutableIntStateOf(100) }
     var composing by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -75,7 +81,7 @@ internal fun LiveInbox(
     LaunchedEffect(request, composing, selected?.id, sending, foreground) {
         if (request != null && !composing && selected == null && !sending && foreground) {
             selected = null
-            messages = emptyList()
+            messages = SmsPage()
             handledRequest = request
             error = request.validation
             composing = true
@@ -98,11 +104,17 @@ internal fun LiveInbox(
                 roleMayHaveChanged()
             }
 
+        }
+    }
+
+    LaunchedEffect(store, lifecycle, query, conversationLimit) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (query.isNotEmpty()) delay(140)
             store.changes().collectLatest {
                 try {
-                    conversations = withContext(Dispatchers.IO) { store.conversations() }
+                    conversations = withContext(Dispatchers.IO) { store.conversations(conversationLimit, query) }
                 } catch (_: SecurityException) {
-                    conversations = emptyList()
+                    conversations = SmsPage()
                     roleMayHaveChanged()
                 } catch (_: SQLiteException) {
                     if (selected == null) error = "Could not load conversations."
@@ -111,23 +123,22 @@ internal fun LiveInbox(
         }
     }
 
-    LaunchedEffect(selected?.id, lifecycle) {
+    LaunchedEffect(selected?.id, lifecycle, threadLimit) {
         val thread = selected?.id ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             store.changes().collectLatest {
                 try {
                     val history = withContext(Dispatchers.IO) {
-                        val loaded = store.messages(thread)
+                        val loaded = store.messages(thread, threadLimit)
                         ensureActive()
-                        val lastId = loaded.maxOfOrNull { it.id }
-                        if (lastId != null && loaded.any { it.unread } && store.markRead(thread, lastId)) {
-                            loaded.filter { it.unread }.forEach { cancelIncomingNotification(context, it.id) }
-                        }
+                        val unread = loaded.items.filter { it.unread }.map { it.id }
+                        store.markRead(thread, unread)
+                        unread.forEach { cancelIncomingNotification(context, it) }
                         loaded
                     }
                     messages = history
                 } catch (_: SecurityException) {
-                    messages = emptyList()
+                    messages = SmsPage()
                     roleMayHaveChanged()
                 } catch (_: SQLiteException) {
                     error = "Could not load the conversation."
@@ -137,8 +148,11 @@ internal fun LiveInbox(
     }
 
     Inbox(
-        conversations = conversations,
-        messages = messages,
+        conversations = conversations.items,
+        messages = messages.items,
+        searchField = searchField,
+        loadOlderConversations = if (conversations.hasOlder) { { conversationLimit += 60 } } else null,
+        loadOlderMessages = if (messages.hasOlder) { { threadLimit += 100 } } else null,
         selected = selected,
         composing = composing,
         sending = sending,
@@ -148,7 +162,7 @@ internal fun LiveInbox(
         draftRevision = draftRevision,
         onSelect = {
             error = null
-            messages = emptyList()
+            messages = SmsPage()
             selected = it
             composing = false
         },
@@ -164,7 +178,7 @@ internal fun LiveInbox(
                 selected = null
                 composing = false
                 handledRequest = null
-                messages = emptyList()
+                messages = SmsPage()
             }
         },
         onSend = { address, body ->
@@ -175,7 +189,7 @@ internal fun LiveInbox(
                     try {
                         val sent = withContext(Dispatchers.IO) { store.send(address, body) }
                         handledRequest = null
-                        if (sent.id != selected?.id) messages = emptyList()
+                        if (sent.id != selected?.id) messages = SmsPage()
                         selected = sent
                         composing = false
                         draftRevision++

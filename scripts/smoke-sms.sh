@@ -89,6 +89,13 @@ ui=$(window "$primary")
   exit 1
 }
 
+
+tap_text "$primary" Search
+tap_text "$primary" 'Search conversations'
+device "$primary" shell input text "${needle// /%s}"
+wait_for_text "$primary" '2025550160'
+tap_text "$primary" 'Close search'
+
 send() {
   local body=$1 recipient=$2
   tap_text "$primary" 'New message'

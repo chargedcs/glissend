@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -96,9 +97,13 @@ internal fun Inbox(
     nextAddress: String = "",
     nextBody: String = "",
     draftRevision: Int = 0,
+    searchField: TextFieldState? = null,
+    loadOlderConversations: (() -> Unit)? = null,
+    loadOlderMessages: (() -> Unit)? = null,
 ) {
     var searching by remember { mutableStateOf(false) }
-    val queryState = remember { TextFieldState() }
+    val localSearch = remember { TextFieldState() }
+    val queryState = searchField ?: localSearch
     val query = queryState.text.toString()
     val threadOpen = composing || selected != null
     val colors = MaterialTheme.colorScheme
@@ -122,11 +127,16 @@ internal fun Inbox(
             Box(Modifier.fillMaxSize().hazeSource(haze)) {
                 Atmosphere(Modifier.fillMaxSize())
                 if (threadOpen) {
-                    Thread(messages, Modifier.fillMaxSize().navigationBarsPadding().imePadding(), topInset + 163.dp)
+                    Thread(
+                        messages,
+                        Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
+                        topInset + 163.dp,
+                        loadOlderMessages,
+                    )
                 } else {
                     val filtered = remember(conversations, query) {
                         conversations.filter {
-                            query.isBlank() || it.title.contains(query, ignoreCase = true) ||
+                            searchField != null || query.isBlank() || it.title.contains(query, ignoreCase = true) ||
                                 it.address.contains(query, ignoreCase = true) || it.preview.contains(query, ignoreCase = true)
                         }
                     }
@@ -165,6 +175,11 @@ internal fun Inbox(
                         items(filtered, key = { it.id }) { conversation ->
                             ConversationRow(conversation) { onSelect(conversation) }
                             Spacer(Modifier.height(5.dp))
+                        }
+                        if (loadOlderConversations != null) item {
+                            TextButton(onClick = loadOlderConversations, modifier = Modifier.fillMaxWidth()) {
+                                Text("Load older conversations")
+                            }
                         }
                     }
                 }
@@ -351,7 +366,12 @@ private fun ConversationRow(conversation: Conversation, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Thread(messages: List<TextMessage>, modifier: Modifier, headerHeight: androidx.compose.ui.unit.Dp) {
+private fun Thread(
+    messages: List<TextMessage>,
+    modifier: Modifier,
+    headerHeight: androidx.compose.ui.unit.Dp,
+    loadOlderMessages: (() -> Unit)?,
+) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     LazyColumn(
@@ -385,6 +405,11 @@ private fun Thread(messages: List<TextMessage>, modifier: Modifier, headerHeight
                         style = type.labelMedium,
                     )
                 }
+            }
+        }
+        if (loadOlderMessages != null) item {
+            TextButton(onClick = loadOlderMessages, modifier = Modifier.fillMaxWidth()) {
+                Text("Load older messages")
             }
         }
     }
