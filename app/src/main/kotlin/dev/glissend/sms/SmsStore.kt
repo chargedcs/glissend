@@ -39,6 +39,8 @@ private data class PendingSend(val timestamp: Long, val token: String, val parts
     }
 }
 
+internal data class SmsPage<T>(val items: List<T> = emptyList(), val hasOlder: Boolean = false)
+
 internal class SmsStore(private val context: Context) {
     private val provider = context.contentResolver
     private val prefs = context.getSharedPreferences("sms_parts", Context.MODE_PRIVATE)
@@ -52,34 +54,50 @@ internal class SmsStore(private val context: Context) {
         awaitClose { provider.unregisterContentObserver(observer) }
     }.conflate()
 
-    fun conversations(): List<Conversation> {
-        if (!context.isDefaultSms()) return emptyList()
+    fun conversations(limit: Int, query: String): SmsPage<Conversation> {
+        if (!context.isDefaultSms()) return SmsPage()
         val threads = linkedMapOf<Long, Conversation>()
+        val draft = Sms.MESSAGE_TYPE_DRAFT.toString()
+        val selection = if (query.isBlank()) "${Sms.TYPE} != ?"
+        else "${Sms.TYPE} != ? AND (INSTR(LOWER(${Sms.BODY}), LOWER(?)) > 0 OR INSTR(${Sms.ADDRESS}, ?) > 0)"
+        val args = if (query.isBlank()) arrayOf(draft) else arrayOf(draft, query, query)
+
         provider.query(
             Sms.CONTENT_URI,
-            arrayOf(Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.READ),
-            "${Sms.TYPE} != ?",
-            arrayOf(Sms.MESSAGE_TYPE_DRAFT.toString()),
+            arrayOf(Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE),
+            selection,
+            args,
             "${Sms.DATE} DESC, $ID DESC",
         )?.use { rows ->
-            while (rows.moveToNext()) {
+            while (threads.size <= limit && rows.moveToNext()) {
                 val id = rows.getLong(0)
-                val unread = rows.getInt(4) == 0
-                val current = threads[id]
-                if (current != null) {
-                    if (unread && !current.unread) threads[id] = current.copy(unread = true)
-                    continue
-                }
+                if (id in threads) continue
                 val address = rows.getString(1)?.takeIf(String::isNotBlank) ?: continue
-                threads[id] = Conversation(id, address, address, rows.getString(2).orEmpty(), rows.getLong(3), unread)
+                threads[id] = Conversation(id, address, address, rows.getString(2).orEmpty(), rows.getLong(3))
             }
         }
-        return threads.values.toList()
+
+        val visible = threads.values.take(limit)
+        val unread = buildSet {
+            for (chunk in visible.chunked(200)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                provider.query(
+                    Sms.Inbox.CONTENT_URI,
+                    arrayOf(Sms.THREAD_ID),
+                    "${Sms.READ} = 0 AND ${Sms.THREAD_ID} IN ($placeholders)",
+                    chunk.map { it.id.toString() }.toTypedArray(),
+                    null,
+                )?.use { rows ->
+                    while (rows.moveToNext()) add(rows.getLong(0))
+                }
+            }
+        }
+        return SmsPage(visible.map { if (it.id in unread) it.copy(unread = true) else it }, threads.size > limit)
     }
 
-    fun messages(threadId: Long): List<TextMessage> {
-        if (!context.isDefaultSms()) return emptyList()
-        return provider.query(
+    fun messages(threadId: Long, limit: Int): SmsPage<TextMessage> {
+        if (!context.isDefaultSms()) return SmsPage()
+        val items = provider.query(
             Sms.CONTENT_URI,
             arrayOf(ID, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.READ),
             "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} != ?",
@@ -87,7 +105,7 @@ internal class SmsStore(private val context: Context) {
             "${Sms.DATE} DESC, $ID DESC",
         )?.use { rows ->
             buildList {
-                while (rows.moveToNext()) {
+                while (size <= limit && rows.moveToNext()) {
                     val type = rows.getInt(3)
                     val status = when (type) {
                         Sms.MESSAGE_TYPE_FAILED -> "Send failed"
@@ -95,24 +113,29 @@ internal class SmsStore(private val context: Context) {
                         Sms.MESSAGE_TYPE_SENT -> "Sent"
                         else -> null
                     }
-                    add(TextMessage(rows.getLong(0), rows.getString(1).orEmpty(), rows.getLong(2), type != Sms.MESSAGE_TYPE_INBOX, status, rows.getInt(4) == 0))
+                    val outgoing = type != Sms.MESSAGE_TYPE_INBOX
+                    add(TextMessage(rows.getLong(0), rows.getString(1).orEmpty(), rows.getLong(2), outgoing, status, !outgoing && rows.getInt(4) == 0))
                 }
             }
         }.orEmpty()
+        return SmsPage(items.take(limit), items.size > limit)
     }
 
-    fun markRead(threadId: Long, lastLoadedId: Long): Boolean {
-        if (!context.isDefaultSms()) return false
+    fun markRead(threadId: Long, rows: List<Long>) {
+        if (!context.isDefaultSms()) return
         val values = ContentValues().apply {
             put(Sms.READ, 1)
             put(Sms.SEEN, 1)
         }
-        return provider.update(
-            Sms.CONTENT_URI,
-            values,
-            "${Sms.THREAD_ID} = ? AND $ID <= ? AND (${Sms.READ} = 0 OR ${Sms.SEEN} = 0)",
-            arrayOf(threadId.toString(), lastLoadedId.toString()),
-        ) > 0
+        for (chunk in rows.chunked(200)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            provider.update(
+                Sms.Inbox.CONTENT_URI,
+                values,
+                "${Sms.THREAD_ID} = ? AND $ID IN ($placeholders) AND (${Sms.READ} = 0 OR ${Sms.SEEN} = 0)",
+                (listOf(threadId) + chunk).map { it.toString() }.toTypedArray(),
+            )
+        }
     }
 
     fun accept(intent: Intent): Long? {
