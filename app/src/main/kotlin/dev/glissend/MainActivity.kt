@@ -1,44 +1,112 @@
 package dev.glissend
 
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import dev.glissend.sms.ComposeRequest
+import dev.glissend.sms.LiveInbox
+import dev.glissend.sms.isDefaultSms
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.GlissendTheme
 import dev.glissend.ui.Inbox
 import dev.glissend.ui.TextMessage
 
 class MainActivity : ComponentActivity() {
+    private var defaultSms by mutableStateOf(false)
+    private var composeRequest by mutableStateOf<ComposeRequest?>(null)
+    private var requestSequence = 0L
+
+    private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshRole()
+    }
+    private val notificationsLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        setRecentsScreenshotEnabled(false)
+        refreshRole()
+        openComposeIntent(intent)
         val demo = BuildConfig.DEMO_ALLOWED && intent.getBooleanExtra("demo", false)
+        val role = getSystemService(RoleManager::class.java)
+        val available = BuildConfig.DEBUG && role?.isRoleAvailable(RoleManager.ROLE_SMS) == true
         setContent {
             GlissendTheme {
-                LocalInbox(demo)
+                if (demo) LocalInbox()
+                else LiveInbox(
+                    context = applicationContext,
+                    hasRole = defaultSms,
+                    available = available,
+                    request = composeRequest,
+                    requestRole = {
+                        if (available && !defaultSms) {
+                            roleLauncher.launch(role.createRequestRoleIntent(RoleManager.ROLE_SMS))
+                        }
+                    },
+                    requestNotifications = ::askForNotifications,
+                    roleMayHaveChanged = ::refreshRole,
+                )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshRole()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openComposeIntent(intent)
+    }
+
+    private fun refreshRole() {
+        defaultSms = BuildConfig.DEBUG && isDefaultSms()
+    }
+
+    private fun openComposeIntent(intent: Intent) {
+        if (intent.action != Intent.ACTION_SENDTO) return
+        val target = intent.data ?: return
+        if (target.scheme !in listOf("sms", "smsto")) return
+        val address = target.schemeSpecificPart.substringBefore('?').take(40)
+        val body = (intent.getStringExtra("sms_body") ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()).orEmpty()
+        composeRequest = ComposeRequest(address, body.take(6000), ++requestSequence)
+    }
+
+    private fun askForNotifications() {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ||
+            preferences.getBoolean("asked_for_notifications", false)
+        ) return
+        preferences.edit().putBoolean("asked_for_notifications", true).apply()
+        notificationsLauncher.launch(permission)
     }
 }
 
 @Composable
-private fun LocalInbox(demo: Boolean) {
+private fun LocalInbox() {
     var selected by remember { mutableStateOf<Conversation?>(null) }
     var composing by remember { mutableStateOf(false) }
-    var conversations by remember { mutableStateOf(if (demo) samples() else emptyList()) }
+    var conversations by remember { mutableStateOf(samples()) }
     var localMessages by remember { mutableStateOf<Map<Long, List<TextMessage>>>(emptyMap()) }
     val thread = selected
     Inbox(
         conversations = conversations,
-        messages = if (thread == null) emptyList() else localMessages[thread.id] ?: if (demo) listOf(
+        messages = if (thread == null) emptyList() else localMessages[thread.id] ?: listOf(
             TextMessage(thread.id, thread.preview, thread.time, false)
-        ) else emptyList(),
+        ),
         selected = thread,
         composing = composing,
         onSelect = { item ->
@@ -46,7 +114,7 @@ private fun LocalInbox(demo: Boolean) {
             selected = read
             conversations = conversations.map { if (it.id == item.id) read else it }
         },
-        onCompose = { composing = demo },
+        onCompose = { composing = true },
         onBack = { selected = null; composing = false },
         onSend = { address, body ->
             val now = System.currentTimeMillis()
