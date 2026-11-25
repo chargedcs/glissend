@@ -38,6 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -99,9 +102,12 @@ internal fun Inbox(
     sending: Boolean = false,
     error: String? = null,
     nextAddress: String = "",
+    nextBody: String = "",
+    draftRevision: Int = 0,
 ) {
     var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    val queryState = remember { TextFieldState() }
+    val query = queryState.text.toString()
     val threadOpen = composing || selected != null
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -110,7 +116,7 @@ internal fun Inbox(
     BackHandler(threadOpen || searching) {
         if (threadOpen) onBack() else {
             searching = false
-            query = ""
+            queryState.clearText()
         }
     }
 
@@ -222,19 +228,21 @@ internal fun Inbox(
                         label = "Composer",
                     ) { mode ->
                         when (mode) {
-                            2 -> Composer(selected, nextAddress, sending, error, onSend)
+                            2 -> key(draftRevision) {
+                                Composer(selected, nextAddress, nextBody, sending, error, onSend)
+                            }
                             1 -> Row(
                                 Modifier.fillMaxWidth().padding(start = 17.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Glyph(Symbol.Search, null, colors.onSurfaceVariant)
                                 Field(
-                                    query, { query = it }, "Search conversations",
+                                    queryState, "Search conversations",
                                     Modifier.weight(1f).padding(start = 10.dp), singleLine = true,
                                 )
                                 Box(
                                     Modifier.size(48.dp).clip(CircleShape).clickable {
-                                        query = ""
+                                        queryState.clearText()
                                         searching = false
                                     },
                                     contentAlignment = Alignment.Center,
@@ -371,28 +379,29 @@ private fun Thread(messages: List<TextMessage>, modifier: Modifier, headerHeight
 private fun Composer(
     selected: Conversation?,
     nextAddress: String,
+    nextBody: String,
     sending: Boolean,
     error: String?,
     onSend: (String, String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    var address by remember(nextAddress, selected?.id) { mutableStateOf(selected?.address ?: nextAddress) }
-    var body by remember(selected?.id) { mutableStateOf("") }
+    val address = remember(nextAddress, selected?.id) { TextFieldState(selected?.address ?: nextAddress) }
+    val body = remember(nextBody, selected?.id) { TextFieldState(if (selected == null) nextBody else "") }
     Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 7.dp)) {
         if (selected == null) {
             Field(
-                address, { address = it }, "Recipient number",
+                address, "Recipient number",
                 Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 keyboardType = KeyboardType.Phone, singleLine = true,
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Field(body, { body = it }, "Text message", Modifier.weight(1f).padding(start = 4.dp))
+            Field(body, "Text message", Modifier.weight(1f).padding(start = 4.dp))
             Box(
                 Modifier.size(48.dp).clip(CircleShape)
-                    .background(colors.primary.copy(alpha = if (body.isNotBlank() && !sending) 1f else 0.3f))
-                    .clickable(enabled = address.isNotBlank() && body.isNotBlank() && !sending) {
-                        onSend(address, body)
+                    .background(colors.primary.copy(alpha = if (body.text.isNotBlank() && !sending) 1f else 0.3f))
+                    .clickable(enabled = address.text.isNotBlank() && body.text.isNotBlank() && !sending) {
+                        onSend(address.text.toString(), body.text.toString())
                     },
                 contentAlignment = Alignment.Center,
             ) { Glyph(Symbol.Send, "Send text message", colors.onPrimary) }
@@ -405,8 +414,7 @@ private fun Composer(
 
 @Composable
 private fun Field(
-    value: String,
-    update: (String) -> Unit,
+    state: TextFieldState,
     hint: String,
     modifier: Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
@@ -415,17 +423,15 @@ private fun Field(
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
     BasicTextField(
-        value = value,
-        onValueChange = update,
+        state = state,
         modifier = modifier.sizeIn(minHeight = 46.dp).semantics { contentDescription = hint },
         textStyle = style.copy(color = colors.onSurface),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        singleLine = singleLine,
-        maxLines = if (singleLine) 1 else 5,
+        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
         cursorBrush = SolidColor(colors.primary),
-        decorationBox = { input ->
+        decorator = { input ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = style)
+                if (state.text.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = style)
                 input()
             }
         },

@@ -36,6 +36,7 @@
           export GRADLE_USER_HOME="$PWD/.gradle-user-home"
           export ANDROID_USER_HOME="$PWD/.android"
           export ANDROID_AVD_HOME="$PWD/.android/avd"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
           export PATH="${sdkRoot}/platform-tools:$PATH"
         '';
       };

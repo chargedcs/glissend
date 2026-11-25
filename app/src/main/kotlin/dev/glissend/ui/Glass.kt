@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -57,7 +56,6 @@ internal fun GlassSurface(
         .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
     Box(
         modifier = modifier.then(action)
-            .shadow(6.dp, shape, clip = false)
             .hazeGlass(
                 input = input,
                 style = style,
