@@ -28,3 +28,5 @@ The debug role preview passed `scripts/smoke-sms.sh emulator-5554` with Android 
 With host OpenGL on an AMD Radeon RX 7600, the debug inbox took eight 390 ms swipes during one API 36 sample. Android gfxinfo recorded 198 frames, 1 janky frame, and 16 ms P95 frame duration. This is a first emulator baseline. The app needs repeated release-like startup, scroll and composer measurements.
 
 The debug and unsigned release variants build and debug lint passes. Release intentionally cannot claim the default SMS role while MMS is incomplete. The debug build declares SMS permissions and omits Internet access, notification bodies, Recents screenshots, app-data cloud backup and device transfer. Android's carrier transport governs SMS delivery.
+
+A second host-GPU run verified the large title scrolls out while the glass brand bar stays pinned. The spring-sized composer and normal inbox walkthrough passed in light mode and with font scale 1.45 and animator scale zero. The updated eight-swipe run again reported 198 frames, 1 janky frame and 16 ms P95. Android reported 492–529 ms initial-display times over four debug launches on this emulator.
