@@ -1,0 +1,60 @@
+package dev.glissend.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+internal enum class Symbol { Mark, Search, Compose, Back, Close, Send }
+
+@Composable
+internal fun Glyph(symbol: Symbol, label: String?, color: Color = MaterialTheme.colorScheme.onSurface) {
+    val semantics = if (label == null) Modifier else Modifier.semantics { contentDescription = label }
+    Canvas(Modifier.size(22.dp).then(semantics)) {
+        val u = size.width / 24f
+        fun pos(x: Float, y: Float) = Offset(x * u, y * u)
+        val stroke = 1.8f * u
+        fun line(x: Float, y: Float, xx: Float, yy: Float) =
+            drawLine(color, pos(x, y), pos(xx, yy), stroke, StrokeCap.Round)
+        when (symbol) {
+            Symbol.Mark -> {
+                drawOval(color, pos(2.8f, 4f), Size(18.4f * u, 14f * u), style = Stroke(stroke))
+                line(6f, 16f, 4.5f, 20.5f)
+                line(4.5f, 20.5f, 10f, 18f)
+                line(9f, 12f, 15f, 10f)
+            }
+            Symbol.Search -> {
+                drawCircle(color, 5.5f * u, pos(10.5f, 10.5f), style = Stroke(stroke))
+                line(15f, 15f, 20f, 20f)
+            }
+            Symbol.Compose -> {
+                drawRoundRect(color, pos(4f, 6f), Size(14f * u, 14f * u), androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(stroke))
+                rotate(-39f, pos(15f, 8f)) { line(11.5f, 8f, 21f, 8f) }
+            }
+            Symbol.Back -> {
+                line(18f, 12f, 6f, 12f)
+                line(6f, 12f, 11f, 7f)
+                line(6f, 12f, 11f, 17f)
+            }
+            Symbol.Close -> {
+                line(7f, 7f, 17f, 17f)
+                line(17f, 7f, 7f, 17f)
+            }
+            Symbol.Send -> {
+                line(12f, 18f, 12f, 6f)
+                line(12f, 6f, 7f, 11f)
+                line(12f, 6f, 17f, 11f)
+            }
+        }
+    }
+}

@@ -3,13 +3,12 @@ package dev.glissend.ui
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,9 +35,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -53,18 +49,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
@@ -140,8 +131,16 @@ internal fun Inbox(
                     }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                        contentPadding = PaddingValues(start = 21.dp, end = 21.dp, top = topInset + 172.dp, bottom = 100.dp),
+                        contentPadding = PaddingValues(start = 21.dp, end = 21.dp, top = topInset + 77.dp, bottom = 100.dp),
                     ) {
+                        item(key = "inbox-heading") {
+                            Text(
+                                "Messages",
+                                style = type.displaySmall,
+                                color = colors.onBackground,
+                                modifier = Modifier.padding(start = 3.dp, bottom = 25.dp).semantics { heading() },
+                            )
+                        }
                         item {
                             Row(
                                 Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, bottom = 10.dp),
@@ -180,11 +179,16 @@ internal fun Inbox(
                         GlassSurface(input, Modifier.size(49.dp), onClick = onBack) { Glyph(Symbol.Back, "Back") }
                         Spacer(Modifier.width(13.dp))
                     } else {
-                        GlassSurface(input, Modifier.size(42.dp), tint = colors.primary.copy(alpha = 0.14f)) {
-                            Glyph(Symbol.Mark, null, colors.primary)
+                        GlassSurface(input, tint = colors.surface.copy(alpha = 0.35f)) {
+                            Row(
+                                Modifier.sizeIn(minHeight = 42.dp).padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Glyph(Symbol.Mark, null, colors.primary)
+                                Spacer(Modifier.width(7.dp))
+                                Text("Glissend", color = colors.onBackground, style = type.titleMedium)
+                            }
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Text("Glissend", color = colors.onBackground, style = type.titleMedium)
                     }
                     if (threadOpen) {
                         Text(
@@ -197,15 +201,7 @@ internal fun Inbox(
                         )
                     }
                 }
-                if (!threadOpen) {
-                    Spacer(Modifier.height(17.dp))
-                    Text(
-                        "Messages",
-                        style = type.displaySmall,
-                        color = colors.onBackground,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                }
+
             }
 
             Box(
@@ -214,16 +210,19 @@ internal fun Inbox(
             ) {
                 GlassSurface(
                     input = input,
-                    modifier = Modifier.fillMaxWidth().animateContentSize(
-                        spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
-                        alignment = Alignment.BottomEnd,
-                    ),
+                    modifier = Modifier.fillMaxWidth(),
                     tint = colors.surface.copy(alpha = 0.34f),
                     shape = RoundedCornerShape(29.dp),
                 ) {
                     AnimatedContent(
                         targetState = when { threadOpen -> 2; searching -> 1; else -> 0 },
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        transitionSpec = {
+                            (fadeIn() togetherWith fadeOut()).using(
+                                SizeTransform(clip = false) { _, _ ->
+                                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium)
+                                },
+                            )
+                        },
                         contentAlignment = Alignment.BottomEnd,
                         label = "Composer",
                     ) { mode ->
@@ -286,10 +285,22 @@ private fun Atmosphere(modifier: Modifier) {
     val night = colors.background.red < 0.3f
     val top = if (night) Color(0xFF1B4670) else Color(0xFFB0CDE7)
     val lower = if (night) Color(0xFF15534F) else Color(0xFFB5E5DF)
-    Canvas(modifier) {
-        drawRect(Brush.radialGradient(listOf(top, Color.Transparent), Offset(size.width * 0.88f, size.height * 0.07f), size.width * 0.94f))
-        drawRect(Brush.radialGradient(listOf(lower, Color.Transparent), Offset(size.width * 0.18f, size.height * 0.91f), size.width * 0.9f))
-    }
+    Box(modifier.drawWithCache {
+        val upperGlow = Brush.radialGradient(
+            listOf(top, Color.Transparent),
+            Offset(size.width * 0.88f, size.height * 0.07f),
+            size.width * 0.94f,
+        )
+        val lowerGlow = Brush.radialGradient(
+            listOf(lower, Color.Transparent),
+            Offset(size.width * 0.18f, size.height * 0.91f),
+            size.width * 0.9f,
+        )
+        onDrawBehind {
+            drawRect(upperGlow)
+            drawRect(lowerGlow)
+        }
+    })
 }
 
 @Composable
@@ -376,112 +387,5 @@ private fun Thread(messages: List<TextMessage>, modifier: Modifier, headerHeight
 }
 
 @Composable
-private fun Composer(
-    selected: Conversation?,
-    nextAddress: String,
-    nextBody: String,
-    sending: Boolean,
-    error: String?,
-    onSend: (String, String) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val address = remember(nextAddress, selected?.id) { TextFieldState(selected?.address ?: nextAddress) }
-    val body = remember(nextBody, selected?.id) { TextFieldState(if (selected == null) nextBody else "") }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 7.dp)) {
-        if (selected == null) {
-            Field(
-                address, "Recipient number",
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                keyboardType = KeyboardType.Phone, singleLine = true,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Field(body, "Text message", Modifier.weight(1f).padding(start = 4.dp))
-            Box(
-                Modifier.size(48.dp).clip(CircleShape)
-                    .background(colors.primary.copy(alpha = if (body.text.isNotBlank() && !sending) 1f else 0.3f))
-                    .clickable(enabled = address.text.isNotBlank() && body.text.isNotBlank() && !sending) {
-                        onSend(address.text.toString(), body.text.toString())
-                    },
-                contentAlignment = Alignment.Center,
-            ) { Glyph(Symbol.Send, "Send text message", colors.onPrimary) }
-        }
-        if (error != null) {
-            Text(error, Modifier.padding(start = 4.dp, bottom = 5.dp), color = colors.error, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-@Composable
-private fun Field(
-    state: TextFieldState,
-    hint: String,
-    modifier: Modifier,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    singleLine: Boolean = false,
-) {
-    val colors = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.bodyLarge
-    BasicTextField(
-        state = state,
-        modifier = modifier.sizeIn(minHeight = 46.dp).semantics { contentDescription = hint },
-        textStyle = style.copy(color = colors.onSurface),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-        cursorBrush = SolidColor(colors.primary),
-        decorator = { input ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (state.text.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = style)
-                input()
-            }
-        },
-    )
-}
-
-@Composable
 private fun timeLabel(milliseconds: Long): String =
     DateUtils.getRelativeTimeSpanString(milliseconds, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
-
-private enum class Symbol { Mark, Search, Compose, Back, Close, Send }
-
-@Composable
-private fun Glyph(symbol: Symbol, label: String?, color: Color = MaterialTheme.colorScheme.onSurface) {
-    val semantics = if (label == null) Modifier else Modifier.semantics { contentDescription = label }
-    Canvas(Modifier.size(22.dp).then(semantics)) {
-        val u = size.width / 24f
-        fun pos(x: Float, y: Float) = Offset(x * u, y * u)
-        val stroke = 1.8f * u
-        fun line(x: Float, y: Float, xx: Float, yy: Float) =
-            drawLine(color, pos(x, y), pos(xx, yy), stroke, StrokeCap.Round)
-        when (symbol) {
-            Symbol.Mark -> {
-                drawOval(color, pos(2.8f, 4f), Size(18.4f * u, 14f * u), style = Stroke(stroke))
-                line(6f, 16f, 4.5f, 20.5f)
-                line(4.5f, 20.5f, 10f, 18f)
-                line(9f, 12f, 15f, 10f)
-            }
-            Symbol.Search -> {
-                drawCircle(color, 5.5f * u, pos(10.5f, 10.5f), style = Stroke(stroke))
-                line(15f, 15f, 20f, 20f)
-            }
-            Symbol.Compose -> {
-                drawRoundRect(color, pos(4f, 6f), Size(14f * u, 14f * u), androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(stroke))
-                rotate(-39f, pos(15f, 8f)) { line(11.5f, 8f, 21f, 8f) }
-            }
-            Symbol.Back -> {
-                line(18f, 12f, 6f, 12f)
-                line(6f, 12f, 11f, 7f)
-                line(6f, 12f, 11f, 17f)
-            }
-            Symbol.Close -> {
-                line(7f, 7f, 17f, 17f)
-                line(17f, 7f, 7f, 17f)
-            }
-            Symbol.Send -> {
-                line(12f, 18f, 12f, 6f)
-                line(12f, 6f, 7f, 11f)
-                line(12f, 6f, 17f, 11f)
-            }
-        }
-    }
-}
