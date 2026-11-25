@@ -13,6 +13,7 @@ import android.provider.BaseColumns._ID as ID
 import android.provider.Telephony.Sms
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
+import java.util.UUID
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.TextMessage
 import kotlinx.coroutines.channels.awaitClose
@@ -22,6 +23,21 @@ import kotlinx.coroutines.flow.conflate
 internal fun Context.isDefaultSms(): Boolean = getSystemService(RoleManager::class.java)?.let {
     it.isRoleAvailable(RoleManager.ROLE_SMS) && it.isRoleHeld(RoleManager.ROLE_SMS)
 } == true
+
+private val sendResultsLock = Any()
+
+private data class PendingSend(val timestamp: Long, val token: String, val parts: String) {
+    fun encode() = "$timestamp|$token|$parts"
+
+    companion object {
+        fun decode(value: String?): PendingSend? {
+            val fields = value?.split('|', limit = 3) ?: return null
+            if (fields.size != 3) return null
+            val time = fields[0].toLongOrNull() ?: return null
+            return PendingSend(time, fields[1], fields[2])
+        }
+    }
+}
 
 internal class SmsStore(private val context: Context) {
     private val provider = context.contentResolver
@@ -65,7 +81,7 @@ internal class SmsStore(private val context: Context) {
         if (!context.isDefaultSms()) return emptyList()
         return provider.query(
             Sms.CONTENT_URI,
-            arrayOf(ID, Sms.BODY, Sms.DATE, Sms.TYPE),
+            arrayOf(ID, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.READ),
             "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} != ?",
             arrayOf(threadId.toString(), Sms.MESSAGE_TYPE_DRAFT.toString()),
             "${Sms.DATE} DESC, $ID DESC",
@@ -79,24 +95,24 @@ internal class SmsStore(private val context: Context) {
                         Sms.MESSAGE_TYPE_SENT -> "Sent"
                         else -> null
                     }
-                    add(TextMessage(rows.getLong(0), rows.getString(1).orEmpty(), rows.getLong(2), type != Sms.MESSAGE_TYPE_INBOX, status))
+                    add(TextMessage(rows.getLong(0), rows.getString(1).orEmpty(), rows.getLong(2), type != Sms.MESSAGE_TYPE_INBOX, status, rows.getInt(4) == 0))
                 }
             }
         }.orEmpty()
     }
 
-    fun markRead(threadId: Long) {
-        if (!context.isDefaultSms()) return
+    fun markRead(threadId: Long, lastLoadedId: Long): Boolean {
+        if (!context.isDefaultSms()) return false
         val values = ContentValues().apply {
             put(Sms.READ, 1)
             put(Sms.SEEN, 1)
         }
-        provider.update(
+        return provider.update(
             Sms.CONTENT_URI,
             values,
-            "${Sms.THREAD_ID} = ? AND (${Sms.READ} = 0 OR ${Sms.SEEN} = 0)",
-            arrayOf(threadId.toString()),
-        )
+            "${Sms.THREAD_ID} = ? AND $ID <= ? AND (${Sms.READ} = 0 OR ${Sms.SEEN} = 0)",
+            arrayOf(threadId.toString(), lastLoadedId.toString()),
+        ) > 0
     }
 
     fun accept(intent: Intent): Long? {
@@ -117,8 +133,7 @@ internal class SmsStore(private val context: Context) {
             put(Sms.SEEN, 0)
             subId?.let { put(Sms.SUBSCRIPTION_ID, it) }
         }) ?: return null
-        return provider.query(uri, arrayOf(Sms.THREAD_ID), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getLong(0) else null }
+        return ContentUris.parseId(uri)
     }
 
     fun send(rawAddress: String, body: String): Conversation {
@@ -147,48 +162,66 @@ internal class SmsStore(private val context: Context) {
             put(Sms.SEEN, 1)
         }) ?: error("Could not save the outgoing message.")
         val id = ContentUris.parseId(row)
-        val key = id.toString()
+        val pending = PendingSend(time, UUID.randomUUID().toString(), "?".repeat(parts.size))
+        val saved = synchronized(sendResultsLock) {
+            prefs.edit().putString(id.toString(), pending.encode()).commit()
+        }
+        if (!saved) {
+            setStatus(row, time, false)
+            return Conversation(thread, address, address, body, time)
+        }
         try {
-            check(prefs.edit().putString(key, "?".repeat(parts.size)).commit()) { "Could not save send status." }
             val sent = ArrayList(parts.indices.map { part ->
                 val callback = Intent(context, SentReceiver::class.java)
-                    .setData(Uri.parse("glissend-sms://sent/$id/$part"))
+                    .setData(Uri.parse("glissend-sms://sent/$id/${pending.token}/$part"))
                 PendingIntent.getBroadcast(context, 0, callback, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
             })
             if (parts.size == 1) manager.sendTextMessage(address, null, parts[0], sent[0], null)
             else manager.sendMultipartTextMessage(address, null, parts, sent, null)
         } catch (_: RuntimeException) {
-            setStatus(row, false)
-            prefs.edit().remove(key).apply()
+            // Submission may have crossed the binder boundary. Keep its distinct state unconfirmed.
         }
         return Conversation(thread, address, address, body, time)
     }
 
-    fun recordSendResult(intent: Intent, resultCode: Int) {
-        val path = intent.data?.takeIf { it.scheme == "glissend-sms" && it.host == "sent" }?.pathSegments ?: return
-        if (path.size != 2) return
-        val id = path[0].toLongOrNull() ?: return
-        val part = path[1].toIntOrNull() ?: return
+    fun recordSendResult(intent: Intent, resultCode: Int) = synchronized(sendResultsLock) {
+        val path = intent.data?.takeIf { it.scheme == "glissend-sms" && it.host == "sent" }?.pathSegments
+            ?: return@synchronized
+        if (path.size != 3) return@synchronized
+        val id = path[0].toLongOrNull() ?: return@synchronized
+        val part = path[2].toIntOrNull() ?: return@synchronized
         val key = id.toString()
-        val current = prefs.getString(key, null) ?: return
-        if (part !in current.indices || current[part] != '?') return
-        val updated = current.replaceRange(part, part + 1, if (resultCode == Activity.RESULT_OK) "Y" else "N")
-        if ('?' in updated || !context.isDefaultSms()) {
-            prefs.edit().putString(key, updated).commit()
-            return
-        }
-        setStatus(ContentUris.withAppendedId(Sms.CONTENT_URI, id), 'N' !in updated)
-        prefs.edit().remove(key).commit()
+        val current = PendingSend.decode(prefs.getString(key, null)) ?: return@synchronized
+        if (current.token != path[1] || part !in current.parts.indices || current.parts[part] != '?') return@synchronized
+
+        val result = if (resultCode == Activity.RESULT_OK) "Y" else "N"
+        val updated = current.copy(parts = current.parts.replaceRange(part, part + 1, result))
+        if (prefs.edit().putString(key, updated.encode()).commit()) settle(id, updated)
     }
 
-    private fun setStatus(row: Uri, success: Boolean) {
+    fun reconcileSendResults() = synchronized(sendResultsLock) {
+        if (!context.isDefaultSms()) return@synchronized
+        for ((key, value) in prefs.all) {
+            val id = key.toLongOrNull() ?: continue
+            val pending = PendingSend.decode(value as? String)
+            if (pending != null) settle(id, pending)
+        }
+    }
+
+    private fun settle(id: Long, pending: PendingSend) {
+        if ('?' in pending.parts || !context.isDefaultSms()) return
+        setStatus(ContentUris.withAppendedId(Sms.CONTENT_URI, id), pending.timestamp, 'N' !in pending.parts)
+        if (context.isDefaultSms()) prefs.edit().remove(id.toString()).apply()
+    }
+
+    private fun setStatus(row: Uri, timestamp: Long, success: Boolean) {
         provider.update(
             row,
             ContentValues().apply {
                 put(Sms.TYPE, if (success) Sms.MESSAGE_TYPE_SENT else Sms.MESSAGE_TYPE_FAILED)
             },
-            "${Sms.TYPE} = ?",
-            arrayOf(Sms.MESSAGE_TYPE_OUTBOX.toString()),
+            "${Sms.TYPE} = ? AND ${Sms.DATE} = ? AND ${Sms.CREATOR} = ?",
+            arrayOf(Sms.MESSAGE_TYPE_OUTBOX.toString(), timestamp.toString(), context.packageName),
         )
     }
 }

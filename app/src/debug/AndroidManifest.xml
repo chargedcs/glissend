@@ -30,6 +30,11 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".sms.SentReceiver" android:exported="false" />
+        <receiver android:name=".sms.SmsRoleReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.provider.action.DEFAULT_SMS_PACKAGE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <service android:name=".sms.RespondViaMessageService" android:exported="true" android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
             <intent-filter>
                 <action android:name="android.intent.action.RESPOND_VIA_MESSAGE" />

@@ -9,6 +9,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +19,7 @@ import androidx.compose.runtime.setValue
 import dev.glissend.sms.ComposeRequest
 import dev.glissend.sms.LiveInbox
 import dev.glissend.sms.isDefaultSms
+import dev.glissend.sms.smsRoleChanges
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.GlissendTheme
 import dev.glissend.ui.Inbox
@@ -24,6 +27,7 @@ import dev.glissend.ui.TextMessage
 
 class MainActivity : ComponentActivity() {
     private var defaultSms by mutableStateOf(false)
+    private var foreground by mutableStateOf(false)
     private var composeRequest by mutableStateOf<ComposeRequest?>(null)
     private var requestSequence = 0L
 
@@ -37,7 +41,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setRecentsScreenshotEnabled(false)
         refreshRole()
-        openComposeIntent(intent)
+        if (savedInstanceState == null) openComposeIntent(intent)
+        lifecycleScope.launch { smsRoleChanges.collect { refreshRole() } }
         val demo = BuildConfig.DEMO_ALLOWED && intent.getBooleanExtra("demo", false)
         val role = getSystemService(RoleManager::class.java)
         val available = BuildConfig.DEBUG && role?.isRoleAvailable(RoleManager.ROLE_SMS) == true
@@ -49,6 +54,10 @@ class MainActivity : ComponentActivity() {
                     hasRole = defaultSms,
                     available = available,
                     request = composeRequest,
+                    foreground = foreground,
+                    consumeRequest = { serial ->
+                        if (composeRequest?.sequence == serial) composeRequest = null
+                    },
                     requestRole = {
                         if (available && !defaultSms) {
                             roleLauncher.launch(role.createRequestRoleIntent(RoleManager.ROLE_SMS))
@@ -64,6 +73,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshRole()
+        foreground = true
+    }
+
+    override fun onPause() {
+        foreground = false
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -72,16 +87,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshRole() {
-        defaultSms = BuildConfig.DEBUG && isDefaultSms()
+        val assigned = BuildConfig.DEBUG && isDefaultSms()
+        if (defaultSms && !assigned) composeRequest = null
+        defaultSms = assigned
     }
 
     private fun openComposeIntent(intent: Intent) {
         if (intent.action != Intent.ACTION_SENDTO) return
         val target = intent.data ?: return
         if (target.scheme !in listOf("sms", "smsto")) return
-        val address = target.schemeSpecificPart.substringBefore('?').take(40)
+        val address = target.schemeSpecificPart.substringBefore('?')
         val body = (intent.getStringExtra("sms_body") ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()).orEmpty()
-        composeRequest = ComposeRequest(address, body.take(6000), ++requestSequence)
+        val validation = when {
+            address.length > 40 -> "The shared recipient is too long."
+            body.length > 6000 -> "The shared message is too long."
+            else -> null
+        }
+        composeRequest = if (validation == null) ComposeRequest(address, body, ++requestSequence)
+            else ComposeRequest("", "", ++requestSequence, validation)
+        setIntent(Intent(Intent.ACTION_MAIN))
     }
 
     private fun askForNotifications() {
