@@ -78,6 +78,7 @@ internal data class TextMessage(
     val time: Long,
     val outgoing: Boolean,
     val status: String? = null,
+    val unread: Boolean = false,
 )
 
 @Composable
@@ -150,7 +151,10 @@ internal fun Inbox(
                                 Text(filtered.size.toString(), color = colors.onSurfaceVariant, style = type.labelMedium)
                             }
                         }
-                        if (filtered.isEmpty()) item {
+                        if (error != null) item {
+                            Text(error, Modifier.padding(12.dp), color = colors.error, style = type.bodyMedium)
+                        }
+                        if (filtered.isEmpty() && error == null) item {
                             Text(
                                 if (searching) "No matching conversations" else "No conversations yet",
                                 color = colors.onBackground,

@@ -1,6 +1,7 @@
 package dev.glissend.sms
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,15 +24,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
 import dev.glissend.ui.TextMessage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class ComposeRequest(val address: String, val body: String, val sequence: Long)
+internal data class ComposeRequest(
+    val address: String,
+    val body: String,
+    val sequence: Long,
+    val validation: String? = null,
+)
 
 @Composable
 internal fun LiveInbox(
@@ -39,6 +49,8 @@ internal fun LiveInbox(
     hasRole: Boolean,
     available: Boolean,
     request: ComposeRequest?,
+    foreground: Boolean,
+    consumeRequest: (Long) -> Unit,
     requestRole: () -> Unit,
     requestNotifications: () -> Unit,
     roleMayHaveChanged: () -> Unit,
@@ -49,58 +61,77 @@ internal fun LiveInbox(
     }
 
     val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val store = remember(context) { SmsStore(context) }
     var conversations by remember { mutableStateOf(emptyList<Conversation>()) }
     var messages by remember { mutableStateOf(emptyList<TextMessage>()) }
     var selected by remember { mutableStateOf<Conversation?>(null) }
-    var composing by remember { mutableStateOf(request != null) }
+    var composing by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var handledRequest by remember { mutableStateOf<ComposeRequest?>(null) }
     var draftRevision by remember { mutableIntStateOf(0) }
-    var permissionAsked by remember { mutableStateOf(false) }
 
-    LaunchedEffect(request) {
-        if (request != null) {
+    LaunchedEffect(request, composing, selected?.id, sending, foreground) {
+        if (request != null && !composing && selected == null && !sending && foreground) {
             selected = null
             messages = emptyList()
             handledRequest = request
+            error = request.validation
             composing = true
             draftRevision++
+            consumeRequest(request.sequence)
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (!permissionAsked) {
-            permissionAsked = true
-            requestNotifications()
-        }
+    LaunchedEffect(foreground) {
+        if (foreground) requestNotifications()
     }
 
-    LaunchedEffect(store) {
-        store.changes().collectLatest {
+    LaunchedEffect(store, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
-                conversations = withContext(Dispatchers.IO) { store.conversations() }
+                withContext(Dispatchers.IO) { store.reconcileSendResults() }
+            } catch (_: SQLiteException) {
+                // Keep durable outcomes available for the next role or foreground transition.
             } catch (_: SecurityException) {
-                conversations = emptyList()
                 roleMayHaveChanged()
+            }
+
+            store.changes().collectLatest {
+                try {
+                    conversations = withContext(Dispatchers.IO) { store.conversations() }
+                } catch (_: SecurityException) {
+                    conversations = emptyList()
+                    roleMayHaveChanged()
+                } catch (_: SQLiteException) {
+                    if (selected == null) error = "Could not load conversations."
+                }
             }
         }
     }
 
-    LaunchedEffect(selected?.id) {
+    LaunchedEffect(selected?.id, lifecycle) {
         val thread = selected?.id ?: return@LaunchedEffect
-        store.changes().collectLatest {
-            try {
-                messages = withContext(Dispatchers.IO) {
-                    val history = store.messages(thread)
-                    if (history.isNotEmpty()) store.markRead(thread)
-                    history
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            store.changes().collectLatest {
+                try {
+                    val history = withContext(Dispatchers.IO) {
+                        val loaded = store.messages(thread)
+                        ensureActive()
+                        val lastId = loaded.maxOfOrNull { it.id }
+                        if (lastId != null && loaded.any { it.unread } && store.markRead(thread, lastId)) {
+                            loaded.filter { it.unread }.forEach { cancelIncomingNotification(context, it.id) }
+                        }
+                        loaded
+                    }
+                    messages = history
+                } catch (_: SecurityException) {
+                    messages = emptyList()
+                    roleMayHaveChanged()
+                } catch (_: SQLiteException) {
+                    error = "Could not load the conversation."
                 }
-                cancelIncomingNotification(context, thread)
-            } catch (_: SecurityException) {
-                messages = emptyList()
-                roleMayHaveChanged()
             }
         }
     }
@@ -132,6 +163,7 @@ internal fun LiveInbox(
                 error = null
                 selected = null
                 composing = false
+                handledRequest = null
                 messages = emptyList()
             }
         },
@@ -155,6 +187,8 @@ internal fun LiveInbox(
                     } catch (_: SecurityException) {
                         roleMayHaveChanged()
                         error = "Glissend needs to be the default SMS app."
+                    } catch (_: SQLiteException) {
+                        error = "Android’s message storage is unavailable."
                     } finally {
                         sending = false
                     }
