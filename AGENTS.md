@@ -5,6 +5,7 @@ Glissend is an original, privacy-first Android text messaging client with live r
 - Work on `master`. Commit only verified features, with both author and committer set to `Codex <codex@openai.com>` for the commit. Leave global Git identity alone.
 - Keep SDKs, Gradle caches, emulator state, samples, traces, and third-party reference captures local. Use the Nix shell without installing packages systemwide or changing NixOS configuration.
 - Use only disposable emulators and synthetic messages for testing. Every ADB command must use an explicit emulator serial. Do not connect or access a physical phone unless the user explicitly asks to try the app and authorizes that session.
+- Use `scripts/smoke-mms-carrier.sh` on a disposable Android 13 AVD for the loopback stock MMS control. Its carrier settings are restored after the test.
 - SMS role eligibility is debug-only while MMS is incomplete. Keep the WAP receiver out of release builds until the download and persistence flow is verified.
 - Keep the Android app small. Use the system telephony provider as the source of truth, and scope glass rendering to the current in-app backdrop. Never log message contents, recipients, drafts, or raw PDUs. No analytics, accounts, network access, or app cloud backup.
 - Use original layouts, iconography, and assets. Preserve the runtime font license and other required notices. Pin the glass renderer and check upstream releases when updating.
