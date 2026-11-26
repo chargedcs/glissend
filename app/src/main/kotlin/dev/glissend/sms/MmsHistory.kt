@@ -1,0 +1,163 @@
+package dev.glissend.sms
+
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.ContentValues
+import android.net.Uri
+import android.provider.BaseColumns._ID as ID
+import android.provider.Telephony.Mms
+import dev.glissend.ui.Conversation
+import dev.glissend.ui.TextMessage
+
+private const val SEND_REQUEST = 128
+private const val RETRIEVE_CONFIRMATION = 132
+private const val FROM = 137
+private const val TO = 151
+private const val CC = 130
+private const val TEXT = "text/plain"
+private const val SMIL = "application/smil"
+
+internal class MmsHistory(private val provider: ContentResolver) {
+    private val partUri = Uri.withAppendedPath(Mms.CONTENT_URI, "part")
+
+    private data class Row(val id: Long, val thread: Long, val time: Long, val box: Int, val unread: Boolean) {
+        val outgoing get() = box != Mms.MESSAGE_BOX_INBOX
+    }
+
+    private data class Entry(val row: Row, val text: String, val attachments: Int) {
+        val body get() = when {
+            attachments == 0 -> text.ifBlank { "Multimedia message" }
+            text.isBlank() -> if (attachments == 1) "1 attachment" else "$attachments attachments"
+            attachments == 1 -> "$text\n1 attachment"
+            else -> "$text\n$attachments attachments"
+        }
+    }
+
+    fun conversations(limit: Int, query: String): SmsPage<Conversation> {
+        val entries = read(limit, query = query)
+        val visible = entries.take(limit)
+        val unread = unreadThreads(visible.map { it.row.thread })
+        return SmsPage(
+            visible.map { entry ->
+                val row = entry.row
+                val title = participants(row).joinToString(", ").ifBlank { "Multimedia conversation" }
+                Conversation(row.thread, "", title, entry.body, row.time, row.thread in unread)
+            },
+            entries.size > limit,
+        )
+    }
+
+    fun messages(thread: Long, limit: Int): SmsPage<TextMessage> {
+        val entries = read(limit, thread)
+        return SmsPage(
+            entries.take(limit).map { entry ->
+                val row = entry.row
+                val status = when (row.box) {
+                    Mms.MESSAGE_BOX_SENT -> "MMS · Sent"
+                    Mms.MESSAGE_BOX_OUTBOX -> "MMS · Send unconfirmed"
+                    else -> "MMS"
+                }
+                TextMessage(row.id, entry.body, row.time, row.outgoing, status, row.unread, mms = true)
+            },
+            entries.size > limit,
+        )
+    }
+
+    private fun unreadThreads(threads: List<Long>): Set<Long> = buildSet {
+        for (batch in threads.chunked(200)) {
+            val placeholders = batch.joinToString(",") { "?" }
+            provider.query(
+                Mms.Inbox.CONTENT_URI,
+                arrayOf(Mms.THREAD_ID),
+                "${Mms.READ} = 0 AND ${Mms.MESSAGE_TYPE} = $RETRIEVE_CONFIRMATION " +
+                    "AND ${Mms.THREAD_ID} IN ($placeholders)",
+                batch.map(Long::toString).toTypedArray(),
+                null,
+            )?.use { rows ->
+                while (rows.moveToNext()) add(rows.getLong(0))
+            }
+        }
+    }
+
+    fun markRead(thread: Long, rows: List<Long>) {
+        if (rows.isEmpty()) return
+        provider.update(
+            Mms.Inbox.CONTENT_URI,
+            ContentValues().apply { put(Mms.READ, 1); put(Mms.SEEN, 1) },
+            "${Mms.THREAD_ID} = ? AND $ID IN (${rows.joinToString(",") { "?" }}) AND ${Mms.READ} = 0",
+            (listOf(thread) + rows).map(Long::toString).toTypedArray(),
+        )
+    }
+
+    private fun read(limit: Int, thread: Long? = null, query: String = ""): List<Entry> = buildList {
+        val selection = "${Mms.MESSAGE_BOX} != ${Mms.MESSAGE_BOX_DRAFTS} AND " +
+            "${Mms.MESSAGE_TYPE} IN ($SEND_REQUEST, $RETRIEVE_CONFIRMATION)"
+        val seenThreads = mutableSetOf<Long>()
+        provider.query(
+            Mms.CONTENT_URI,
+            arrayOf(ID, Mms.THREAD_ID, Mms.DATE, Mms.MESSAGE_BOX, Mms.READ),
+            if (thread == null) selection else "$selection AND ${Mms.THREAD_ID} = ?",
+            thread?.let { arrayOf(it.toString()) },
+            "${Mms.DATE} DESC, $ID DESC",
+        )?.use { cursor ->
+            while (size <= limit) {
+                val batch = buildList {
+                    while (size < 32 && cursor.moveToNext()) {
+                        val box = cursor.getInt(3)
+                        val threadId = cursor.getLong(1)
+                        if (thread == null && (threadId in seenThreads || threadId == 0L)) continue
+                        add(
+                            Row(
+                                cursor.getLong(0), threadId, cursor.getLong(2) * 1000L, box,
+                                box == Mms.MESSAGE_BOX_INBOX && cursor.getInt(4) == 0,
+                            ),
+                        )
+                    }
+                }
+                if (batch.isEmpty()) break
+                val entries = parts(if (thread == null && query.isBlank()) batch.distinctBy(Row::thread) else batch)
+                for (entry in entries) {
+                    if (query.isNotBlank() && !entry.text.contains(query, ignoreCase = true)) continue
+                    if (thread == null && !seenThreads.add(entry.row.thread)) continue
+                    add(entry)
+                    if (size > limit) break
+                }
+            }
+        }
+    }
+
+    private fun parts(rows: List<Row>): List<Entry> {
+        val text = mutableMapOf<Long, MutableList<String>>()
+        val attachments = mutableMapOf<Long, Int>()
+        provider.query(
+            partUri,
+            arrayOf(Mms.Part.MSG_ID, Mms.Part.CONTENT_TYPE, Mms.Part.TEXT),
+            "${Mms.Part.MSG_ID} IN (${rows.joinToString(",") { "?" }})",
+            rows.map { it.id.toString() }.toTypedArray(),
+            "${Mms.Part.SEQ}, $ID",
+        )?.use { parts ->
+            while (parts.moveToNext()) {
+                val id = parts.getLong(0)
+                when (parts.getString(1)) {
+                    TEXT -> parts.getString(2)?.let { text.getOrPut(id, ::mutableListOf).add(it) }
+                    SMIL -> Unit
+                    else -> attachments[id] = (attachments[id] ?: 0) + 1
+                }
+            }
+        }
+        return rows.map { Entry(it, text[it.id].orEmpty().joinToString("\n"), attachments[it.id] ?: 0) }
+    }
+
+    private fun participants(row: Row): List<String> = buildList {
+        val types = if (row.outgoing) "$TO, $CC" else "$FROM, $TO, $CC"
+        val uri = Uri.withAppendedPath(ContentUris.withAppendedId(Mms.CONTENT_URI, row.id), "addr")
+        provider.query(
+            uri, arrayOf(Mms.Addr.ADDRESS), "${Mms.Addr.TYPE} IN ($types)", null, "$ID ASC",
+        )?.use { addresses ->
+            while (addresses.moveToNext()) {
+                val address = addresses.getString(0)?.substringBefore("/TYPE=")?.trim().orEmpty()
+                if (address.isNotEmpty() && address != "insert-address-token" && address !in this) add(address)
+            }
+        }
+    }
+}
