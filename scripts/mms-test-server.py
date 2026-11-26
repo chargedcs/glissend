@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -129,7 +130,14 @@ class Mmsc(BaseHTTPRequestHandler):
             print("Rejected synthetic group MMS", flush=True)
             return
 
-        response = b"\x8c\x81\x98" + transaction + b"\x00\x8d\x92\x92\x80\x8b" + outbound_id + b"\x00"
+        message_id = outbound_id
+        if sys.argv[1] == "--reply" and b"Reply" + expected[0] in payload:
+            recipients = re.findall(rb"([+0-9]+)/TYPE=PLMN\0", payload)
+            if sorted(recipients) != sorted(expected[1:]):
+                self.send_error(400)
+                return
+            message_id += b"-reply"
+        response = b"\x8c\x81\x98" + transaction + b"\x00\x8d\x92\x92\x80\x8b" + message_id + b"\x00"
         self.reply(response)
         print("Accepted synthetic group MMS", flush=True)
 

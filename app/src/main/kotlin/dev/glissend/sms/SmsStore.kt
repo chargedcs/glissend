@@ -102,7 +102,8 @@ internal class SmsStore(private val context: Context) {
         val combined = (sms + multimedia.items).groupBy(Conversation::id).values.map { entries ->
             val latest = entries.maxBy(Conversation::time)
             latest.copy(
-                address = entries.firstOrNull { it.address.isNotEmpty() }?.address.orEmpty(),
+                address = entries.firstOrNull { ',' in it.address }?.address
+                    ?: entries.firstOrNull { it.address.isNotEmpty() }?.address.orEmpty(),
                 unread = entries.any(Conversation::unread),
             )
         }.sortedByDescending(Conversation::time)
@@ -179,7 +180,7 @@ internal class SmsStore(private val context: Context) {
         return ContentUris.parseId(uri)
     }
 
-    fun send(rawAddress: String, body: String): Conversation {
+    fun send(rawAddress: String, body: String, replyThread: Long? = null): Conversation {
         check(context.isDefaultSms()) { "Set Glissend as the default SMS app to send." }
         require(rawAddress.matches(Regex("[+0-9(). -]{2,40}"))) { "Enter a valid phone number." }
         val address = rawAddress.filter { it == '+' || it in '0'..'9' }
@@ -193,6 +194,9 @@ internal class SmsStore(private val context: Context) {
         val parts = manager.divideMessage(body)
         require(parts.size in 1..50) { "The message is too long." }
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(context, address)
+        require(replyThread == null || replyThread == thread) {
+            "The saved recipient no longer matches this conversation."
+        }
         val time = System.currentTimeMillis()
         val row = provider.insert(Sms.CONTENT_URI, ContentValues().apply {
             put(Sms.ADDRESS, address)
