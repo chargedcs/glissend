@@ -22,12 +22,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import dev.glissend.ui.ComposerFields
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
 import dev.glissend.ui.TextMessage
@@ -65,6 +67,7 @@ internal fun LiveInbox(
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val store = remember(context) { SmsStore(context) }
+    val drafts = remember(context) { Drafts(context) }
     val searchField = remember { TextFieldState() }
     val query = searchField.text.toString().trim()
     var conversations by remember(query) { mutableStateOf(SmsPage<Conversation>()) }
@@ -75,17 +78,26 @@ internal fun LiveInbox(
     var composing by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var handledRequest by remember { mutableStateOf<ComposeRequest?>(null) }
-    var draftRevision by remember { mutableIntStateOf(0) }
+    var editor by remember { mutableStateOf<ComposerFields?>(null) }
+    var draftKey by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(editor, draftKey, sending) {
+        val fields = editor ?: return@LaunchedEffect
+        val key = draftKey ?: return@LaunchedEffect
+        if (sending) return@LaunchedEffect
+        snapshotFlow { fields.address.text.toString() to fields.body.text.toString() }.collect { (address, body) ->
+            if (editor === fields && !sending) drafts.save(key, address, body)
+        }
+    }
 
     LaunchedEffect(request, composing, selected?.id, sending, foreground) {
         if (request != null && !composing && selected == null && !sending && foreground) {
             selected = null
             messages = SmsPage()
-            handledRequest = request
+            draftKey = null
+            editor = ComposerFields(request.address, request.body)
             error = request.validation
             composing = true
-            draftRevision++
             consumeRequest(request.sequence)
         }
     }
@@ -157,42 +169,52 @@ internal fun LiveInbox(
         composing = composing,
         sending = sending,
         error = error,
-        nextAddress = handledRequest?.address.orEmpty(),
-        nextBody = handledRequest?.body.orEmpty(),
-        draftRevision = draftRevision,
+        composerFields = editor,
         onSelect = {
             error = null
             messages = SmsPage()
+            val key = "thread:${it.address}"
+            draftKey = key
+            editor = drafts.open(key, it.address)
             selected = it
             composing = false
         },
         onCompose = {
             error = null
-            handledRequest = null
-            draftRevision++
+            draftKey = "new"
+            editor = drafts.open("new")
             composing = true
         },
         onBack = {
             if (!sending) {
                 error = null
+                val fields = editor
+                val key = draftKey
+                if (fields != null && key != null) {
+                    drafts.save(key, fields.address.text.toString(), fields.body.text.toString())
+                }
                 selected = null
                 composing = false
-                handledRequest = null
+                editor = null
+                draftKey = null
                 messages = SmsPage()
             }
         },
         onSend = { address, body ->
-            if (!sending) {
+            if (!sending && (composing || selected != null)) {
+                val sendingDraft = draftKey
                 sending = true
                 error = null
                 scope.launch {
                     try {
                         val sent = withContext(Dispatchers.IO) { store.send(address, body) }
-                        handledRequest = null
+                        if (sendingDraft != null) drafts.clear(sendingDraft)
+                        val threadDraft = "thread:${sent.address}"
+                        editor = drafts.open(threadDraft, sent.address)
+                        draftKey = threadDraft
                         if (sent.id != selected?.id) messages = SmsPage()
                         selected = sent
                         composing = false
-                        draftRevision++
                     } catch (failure: IllegalArgumentException) {
                         error = failure.message ?: "Check the recipient and try again."
                     } catch (failure: IllegalStateException) {

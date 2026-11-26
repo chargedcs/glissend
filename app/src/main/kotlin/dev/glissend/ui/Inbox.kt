@@ -94,9 +94,7 @@ internal fun Inbox(
     onSend: (address: String, body: String) -> Unit,
     sending: Boolean = false,
     error: String? = null,
-    nextAddress: String = "",
-    nextBody: String = "",
-    draftRevision: Int = 0,
+    composerFields: ComposerFields? = null,
     searchField: TextFieldState? = null,
     loadOlderConversations: (() -> Unit)? = null,
     loadOlderMessages: (() -> Unit)? = null,
@@ -246,9 +244,7 @@ internal fun Inbox(
                         label = "Composer",
                     ) { mode ->
                         when (mode) {
-                            2 -> key(draftRevision) {
-                                Composer(selected, nextAddress, nextBody, sending, error, onSend)
-                            }
+                            2 -> Composer(selected, composerFields, sending, error, onSend)
                             1 -> Row(
                                 Modifier.fillMaxWidth().padding(start = 17.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
