@@ -190,7 +190,9 @@ internal fun LiveInbox(
                         val texts = sms.map { it.id }
                         store.markRead(thread, texts)
                         texts.forEach { cancelIncomingNotification(context, it) }
-                        store.markMmsRead(thread, mms.map { it.id })
+                        val multimedia = mms.map { it.id }
+                        store.markMmsRead(thread, multimedia)
+                        multimedia.forEach { cancelIncomingNotification(context, it, multimedia = true) }
                         loaded
                     }
                     messages = history

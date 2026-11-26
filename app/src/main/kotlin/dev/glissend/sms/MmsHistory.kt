@@ -10,6 +10,7 @@ import dev.glissend.ui.Conversation
 import dev.glissend.ui.TextMessage
 
 private const val SEND_REQUEST = 128
+private const val NOTIFICATION = 130
 private const val RETRIEVE_CONFIRMATION = 132
 private const val FROM = 137
 private const val TO = 151
@@ -20,12 +21,13 @@ private const val SMIL = "application/smil"
 internal class MmsHistory(private val provider: ContentResolver) {
     private val partUri = Uri.withAppendedPath(Mms.CONTENT_URI, "part")
 
-    private data class Row(val id: Long, val thread: Long, val time: Long, val box: Int, val unread: Boolean) {
+    private data class Row(val id: Long, val thread: Long, val time: Long, val box: Int, val unread: Boolean, val pending: Boolean) {
         val outgoing get() = box != Mms.MESSAGE_BOX_INBOX
     }
 
     private data class Entry(val row: Row, val text: String, val attachments: Int) {
         val body get() = when {
+            row.pending -> text.ifBlank { "Multimedia message available" }
             attachments == 0 -> text.ifBlank { "Multimedia message" }
             text.isBlank() -> if (attachments == 1) "1 attachment" else "$attachments attachments"
             attachments == 1 -> "$text\n1 attachment"
@@ -52,9 +54,10 @@ internal class MmsHistory(private val provider: ContentResolver) {
         return SmsPage(
             entries.take(limit).map { entry ->
                 val row = entry.row
-                val status = when (row.box) {
-                    Mms.MESSAGE_BOX_SENT -> "MMS · Sent"
-                    Mms.MESSAGE_BOX_OUTBOX -> "MMS · Send unconfirmed"
+                val status = when {
+                    row.pending -> "MMS · Download pending"
+                    row.box == Mms.MESSAGE_BOX_SENT -> "MMS · Sent"
+                    row.box == Mms.MESSAGE_BOX_OUTBOX -> "MMS · Send unconfirmed"
                     else -> "MMS"
                 }
                 TextMessage(row.id, entry.body, row.time, row.outgoing, status, row.unread, mms = true)
@@ -69,7 +72,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
             provider.query(
                 Mms.Inbox.CONTENT_URI,
                 arrayOf(Mms.THREAD_ID),
-                "${Mms.READ} = 0 AND ${Mms.MESSAGE_TYPE} = $RETRIEVE_CONFIRMATION " +
+                "${Mms.READ} = 0 AND ${Mms.MESSAGE_TYPE} IN ($NOTIFICATION, $RETRIEVE_CONFIRMATION) " +
                     "AND ${Mms.THREAD_ID} IN ($placeholders)",
                 batch.map(Long::toString).toTypedArray(),
                 null,
@@ -91,11 +94,11 @@ internal class MmsHistory(private val provider: ContentResolver) {
 
     private fun read(limit: Int, thread: Long? = null, query: String = ""): List<Entry> = buildList {
         val selection = "${Mms.MESSAGE_BOX} != ${Mms.MESSAGE_BOX_DRAFTS} AND " +
-            "${Mms.MESSAGE_TYPE} IN ($SEND_REQUEST, $RETRIEVE_CONFIRMATION)"
+            "${Mms.MESSAGE_TYPE} IN ($SEND_REQUEST, $NOTIFICATION, $RETRIEVE_CONFIRMATION)"
         val seenThreads = mutableSetOf<Long>()
         provider.query(
             Mms.CONTENT_URI,
-            arrayOf(ID, Mms.THREAD_ID, Mms.DATE, Mms.MESSAGE_BOX, Mms.READ),
+            arrayOf(ID, Mms.THREAD_ID, Mms.DATE, Mms.MESSAGE_BOX, Mms.READ, Mms.MESSAGE_TYPE),
             if (thread == null) selection else "$selection AND ${Mms.THREAD_ID} = ?",
             thread?.let { arrayOf(it.toString()) },
             "${Mms.DATE} DESC, $ID DESC",
@@ -110,6 +113,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
                             Row(
                                 cursor.getLong(0), threadId, cursor.getLong(2) * 1000L, box,
                                 box == Mms.MESSAGE_BOX_INBOX && cursor.getInt(4) == 0,
+                                cursor.getInt(5) == NOTIFICATION,
                             ),
                         )
                     }

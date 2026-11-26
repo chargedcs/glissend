@@ -3,6 +3,8 @@ set -euo pipefail
 
 script_dir=$(dirname "${BASH_SOURCE[0]}")
 source "$script_dir/emulator-sms-common.sh"
+mode=${2:-stock}
+[[ $mode == stock || $mode == --notice ]]
 
 [[ $(device "$primary" shell getprop ro.build.version.sdk) == 33 ]]
 [[ $(device "$primary" shell su 0 id -u) == 0 ]]
@@ -49,6 +51,9 @@ restore() {
       echo 'Could not restore the emulator carrier settings.' >&2
       status=1
     fi
+  fi
+  if [[ $mode == --notice ]]; then
+    device "$primary" shell cmd role add-role-holder --user 0 "$role" "$stock" || status=1
   fi
   device "$primary" shell rm -f "$injector" || status=1
   kill "$server_pid" 2>/dev/null || true
@@ -98,7 +103,32 @@ subscription=$(device "$primary" shell su 0 content query --uri content://mms/se
 device "$primary" push "$scratch/inject.jar" "$injector"
 device "$primary" shell chmod 444 "$injector"
 notification=$(python3 "$script_dir/mms-test-server.py" --notification "$port" "$inbound")
+if [[ $mode == --notice ]]; then
+  device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
+  device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+  start "$primary"
+fi
 device "$primary" shell su 0 env "CLASSPATH=$injector" app_process /system/bin InjectMmsFixture "$notification" "$subscription"
+
+if [[ $mode == --notice ]]; then
+  wait_for_text "$primary" 'Multimedia message available'
+  sleep 1
+  notification=$(python3 "$script_dir/mms-test-server.py" --notification "$port" "$inbound")
+  device "$primary" shell su 0 env "CLASSPATH=$injector" app_process /system/bin InjectMmsFixture "$notification" "$subscription"
+  start "$primary"
+  tap_text "$primary" 'Multimedia message available'
+  wait_for_text "$primary" 'MMS · Download pending'
+  # The shell's provider view excludes MMS notification rows.
+  matches=$(device "$primary" shell su 0 sqlite3 \
+    /data/user/0/com.android.providers.telephony/databases/mmssms.db <<SQL
+SELECT count(*) FROM pdu WHERE tr_id = '$inbound' AND m_type = 130;
+SQL
+  )
+  [[ $matches == 1 ]]
+  ! grep -Fq 'Served synthetic incoming MMS' "$server_log"
+  echo 'Verified a durable incoming MMS notice, deduplication, and no automatic download.'
+  exit 0
+fi
 
 for _ in {1..25}; do
   inbox=$(device "$primary" shell su 0 content query --uri content://mms/inbox --projection _id:m_id)
