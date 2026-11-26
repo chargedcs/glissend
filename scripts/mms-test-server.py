@@ -1,15 +1,19 @@
 """Loopback-only MMSC fixture for synthetic emulator MMS traffic."""
 
+import base64
+import os
 import sys
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from time import time
+from pathlib import Path
+from time import monotonic, sleep, time
 
 
 SENDER = "2025550193"
 PHONE = SENDER.encode("ascii") + b"/TYPE=PLMN\0"
 ORIGINATOR = b"\x89" + bytes([len(PHONE) + 1]) + b"\x80" + PHONE
 MIME = "application/vnd.wap.mms-message"
+PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPw3rrsPwAFmwKmc2u4jQAAAABJRU5ErkJggg==")
 
 
 def long_integer(value):
@@ -41,6 +45,7 @@ def notification(port, transaction):
 
 class Mmsc(BaseHTTPRequestHandler):
     timeout = 5
+    sent_invalid_retrieve = False
 
     def reply(self, response):
         self.send_response(200)
@@ -53,10 +58,28 @@ class Mmsc(BaseHTTPRequestHandler):
         if self.path != f"/retrieve/{inbound_id.decode('ascii')}":
             self.send_error(404)
             return
+        if reject_first_download and not Mmsc.sent_invalid_retrieve:
+            Mmsc.sent_invalid_retrieve = True
+            self.reply(b"invalid synthetic MMS")
+            print("Served one invalid MMS response", flush=True)
+            return
+        if sys.argv[1] == "--role-loss":
+            print("Waiting for synthetic SMS role change", flush=True)
+            gate = Path(os.environ["GLISSEND_MMS_TEST_GATE"])
+            deadline = monotonic() + 25
+            while not gate.exists():
+                if monotonic() >= deadline:
+                    self.send_error(503)
+                    return
+                sleep(0.05)
+        parts = b"\x01" + bytes([len(inbound_text)]) + b"\x83" + inbound_text
+        if include_image:
+            parts += b"\x01" + bytes([len(PIXEL)]) + b"\xa0" + PIXEL
         retrieve = (
-            b"\x8c\x84\x8d\x92\x85" + long_integer(int(time())) + ORIGINATOR
-            + b"\x8b" + inbound_id + b"\0\x99\x80\x84\xa3\x01\x01"
-            + bytes([len(inbound_text)]) + b"\x83" + inbound_text
+            b"\x8c\x84\x98" + inbound_id + b"-ack\0\x8d\x92\x85"
+            + long_integer(int(time())) + ORIGINATOR
+            + b"\x8b" + inbound_id + b"\0\x99\x80\x84\xa3"
+            + bytes([2 if include_image else 1]) + parts
         )
         self.reply(retrieve)
         print("Served synthetic incoming MMS", flush=True)
@@ -81,8 +104,12 @@ class Mmsc(BaseHTTPRequestHandler):
         ):
             self.send_error(400)
             return
-        if payload.startswith((b"\x8c\x83\x98", b"\x8c\x85\x98")) and transaction == inbound_id:
+        if payload.startswith(b"\x8c\x83\x98") and transaction == inbound_id:
             self.reply(b"")
+            return
+        if payload.startswith(b"\x8c\x85\x98") and transaction == inbound_id + b"-ack":
+            self.reply(b"")
+            print("Accepted MMS retrieval acknowledgement", flush=True)
             return
         if not payload.startswith(b"\x8c\x80\x98") or any(marker not in payload for marker in expected):
             self.send_error(400)
@@ -97,7 +124,9 @@ if __name__ == "__main__":
     if sys.argv[1] == "--notification":
         print(notification(int(sys.argv[2]), sys.argv[3].encode("ascii")).hex())
     else:
-        outbound_id, inbound_id, inbound_text, *expected = [item.encode("ascii") for item in sys.argv[1:]]
+        reject_first_download = sys.argv[1] == "--download"
+        include_image = sys.argv[1] in ("--download", "--role-loss")
+        outbound_id, inbound_id, inbound_text, *expected = [item.encode("ascii") for item in sys.argv[2:]]
         with HTTPServer(("127.0.0.1", 0), Mmsc) as server:
             print(server.server_port, flush=True)
             server.serve_forever()

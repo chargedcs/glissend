@@ -39,10 +39,12 @@ For the MMS carrier control, use a separate disposable Android 13 default x86_64
 ```sh
 scripts/smoke-mms-carrier.sh emulator-5560
 scripts/smoke-mms-carrier.sh emulator-5560 --notice
+scripts/smoke-mms-carrier.sh emulator-5560 --download
+scripts/smoke-mms-carrier.sh emulator-5560 --role-loss
 scripts/smoke-mms-history.sh emulator-5560
 ```
 
-This control temporarily changes the simulated carrier's MMS settings. It verifies a group send and a WAP-triggered download against a loopback-only server, checks Android's Sent and Inbox providers, and restores the original settings. The history smoke test then opens the resulting group message in Glissend. With the debug APK installed, the notice control verifies that Glissend keeps the incoming MMS available after a restart. Sending and downloading MMS from Glissend are still in development.
+This control temporarily changes the simulated carrier's MMS settings. It verifies a group send and a WAP-triggered download against a loopback-only server, checks Android's Sent and Inbox providers, and restores the original settings. The history smoke test then opens the resulting group message in Glissend. With the debug APK installed, the notice control verifies that Glissend keeps the incoming MMS available after a restart. The download controls exercise explicit retrieval, retry after an invalid carrier response, attachment integrity, and recovery after the SMS role changes. Sending new MMS from Glissend is in development.
 
 ## License
 
