@@ -144,7 +144,7 @@ internal fun LiveInbox(
             return@rememberLauncherForActivityResult
         }
         if (key != null) {
-            val replyAddress = if (key == "new") "" else key.removePrefix("thread:")
+            val replyAddress = if (key.startsWith("thread:")) key.removePrefix("thread:") else ""
             val draft = fields ?: drafts.open(key, replyAddress)
             if (!drafts.save(key, draft.address.text.toString(), draft.body.text.toString(), uri)) {
                 error = "Could not save the selected photo."
@@ -288,7 +288,7 @@ internal fun LiveInbox(
         onSelect = {
             error = null
             messages = SmsPage()
-            draftKey = it.address.takeIf(String::isNotEmpty)?.let { address -> "thread:$address" }
+            draftKey = it.replyDraftKey()
             editor = draftKey?.let { key -> drafts.open(key, it.address) }
             selected = it
             composing = false
@@ -317,6 +317,7 @@ internal fun LiveInbox(
         onSend = { address, body ->
             if (!sending && (composing || !selected?.address.isNullOrEmpty())) {
                 val sendingDraft = draftKey
+                val replyThread = selected?.id
                 sending = true
                 error = null
                 scope.launch {
@@ -324,10 +325,10 @@ internal fun LiveInbox(
                         val photo = editor?.photo
                         val useMms = editor?.forceMms == true || ',' in address || photo != null
                         val sent = withContext(Dispatchers.IO) {
-                            if (useMms) MmsSend.send(context, address, body, photo) else store.send(address, body)
+                            if (useMms) MmsSend.send(context, address, body, photo, replyThread) else store.send(address, body, replyThread)
                         }
                         if (sendingDraft != null) drafts.clear(sendingDraft)
-                        draftKey = sent.address.takeIf(String::isNotEmpty)?.let { "thread:$it" }
+                        draftKey = sent.replyDraftKey()
                         editor = draftKey?.let { drafts.open(it, sent.address) }
                         if (sent.id != selected?.id) messages = SmsPage()
                         selected = sent
@@ -349,6 +350,12 @@ internal fun LiveInbox(
             }
         },
     )
+}
+
+private fun Conversation.replyDraftKey(): String? = when {
+    address.isEmpty() -> null
+    ',' in address -> "group:$id"
+    else -> "thread:$address"
 }
 
 @Composable

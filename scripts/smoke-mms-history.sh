@@ -58,7 +58,7 @@ root = ET.parse(sys.stdin)
 for row in root.iter("node"):
     if row.get("clickable") != "true":
         continue
-    if any(node.get("text") == sys.argv[1] for node in row.iter("node")):
+    if any(sys.argv[1] in node.get("text", "") for node in row.iter("node")):
         if any(node.get("content-desc") == "Unread" for node in row.iter("node")):
             break
 else:
@@ -69,7 +69,22 @@ tap_text "$primary" Search
 tap_text "$primary" 'Search conversations'
 device "$primary" shell input text "$marker"
 wait_for_text "$primary" '0188'
-tap_text "$primary" "$marker"
+preview=$(window "$primary" | python3 -c '
+import sys, xml.etree.ElementTree as ET
+for row in ET.parse(sys.stdin).iter("node"):
+    if row.get("clickable") != "true":
+        continue
+    children = list(row.iter("node"))
+    if not any("0187" in node.get("text", "") and "0188" in node.get("text", "") for node in children):
+        continue
+    for node in children:
+        value = node.get("text", "")
+        if sys.argv[1] in value:
+            print(value)
+            raise SystemExit(0)
+raise SystemExit("Missing group search result")
+' "$marker")
+tap_text "$primary" "$preview"
 wait_for_text "$primary" 'MMS · Sent'
 wait_for_text "$primary" "$incoming"
 ui=$(window "$primary")
@@ -77,4 +92,11 @@ ui=$(window "$primary")
 [[ $ui != *'Send text message'* ]]
 seen=$(device "$primary" shell su 0 content query --uri "content://mms/$seed_id" --projection read:seen)
 [[ $seen == *'read=1, seen=1'* ]]
+start "$primary"
+tap_text "$primary" Search
+tap_text "$primary" 'Search conversations'
+device "$primary" shell input text "$incoming"
+wait_for_text "$primary" "$incoming"
+tap_text "$primary" "$incoming"$'\n1 attachment'
+wait_for_text "$primary" 'Send group MMS'
 printf '%s\n' 'Verified MMS history, search, group recipients, attachment count and unread state.'

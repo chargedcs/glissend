@@ -6,6 +6,8 @@ import android.content.ContentValues
 import android.net.Uri
 import android.provider.BaseColumns._ID as ID
 import android.provider.Telephony.Mms
+import android.provider.Telephony.MmsSms
+import android.provider.Telephony.Threads
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.TextMessage
 
@@ -44,14 +46,18 @@ internal class MmsHistory(private val provider: ContentResolver) {
     fun conversations(limit: Int, query: String): SmsPage<Conversation> {
         val entries = read(limit, query = query)
         val visible = entries.take(limit)
-        val unread = unreadThreads(visible.map { it.row.thread })
+        val threadIds = visible.map { it.row.thread }
+        val unread = unreadThreads(threadIds)
+        val recipients = threadRecipients(threadIds)
         return SmsPage(
             visible.map { entry ->
                 val row = entry.row
-                val people = participants(row)
+                val members = recipients[row.thread].orEmpty()
+                val people = if (row.outgoing || members.isEmpty()) participants(row).ifEmpty { members } else members
                 val title = people.joinToString(", ").ifBlank { "Multimedia conversation" }
-                val direct = if (row.outgoing) people.singleOrNull().orEmpty() else ""
-                Conversation(row.thread, direct, title, entry.body, row.time, row.thread in unread)
+                val replyAddress = members.takeIf { row.outgoing || it.size > 1 }
+                    ?.takeIf { it.all(::isPhoneRecipient) }?.sorted()?.joinToString(", ").orEmpty()
+                Conversation(row.thread, replyAddress, title, entry.body, row.time, row.thread in unread)
             },
             entries.size > limit,
         )
@@ -171,6 +177,43 @@ internal class MmsHistory(private val provider: ContentResolver) {
             }
         }
         return rows.map { Entry(it, text[it.id].orEmpty().joinToString("\n"), attachments[it.id] ?: 0, images[it.id].orEmpty()) }
+    }
+
+    private fun threadRecipients(threads: List<Long>): Map<Long, List<String>> {
+        val memberIds = mutableMapOf<Long, List<Long>>()
+        val addresses = mutableMapOf<Long, String>()
+        val threadUri = Threads.CONTENT_URI.buildUpon().appendQueryParameter("simple", "true").build()
+        val addressUri = Uri.withAppendedPath(MmsSms.CONTENT_URI, "canonical-addresses")
+
+        for (batch in threads.chunked(200)) {
+            val placeholders = batch.joinToString(",") { "?" }
+            provider.query(threadUri, arrayOf(ID, Threads.RECIPIENT_IDS), "$ID IN ($placeholders)",
+                batch.map(Long::toString).toTypedArray(), null)?.use { rows ->
+                while (rows.moveToNext()) {
+                    val values = rows.getString(1)?.split(' ')?.map { it.toLongOrNull() }.orEmpty()
+                    if (values.isNotEmpty() && values.all { it != null }) {
+                        memberIds[rows.getLong(0)] = values.filterNotNull()
+                    }
+                }
+            }
+        }
+        for (batch in memberIds.values.flatten().distinct().chunked(200)) {
+            val placeholders = batch.joinToString(",") { "?" }
+            provider.query(addressUri, null, "$ID IN ($placeholders)", batch.map(Long::toString).toTypedArray(), null)
+                ?.use { rows ->
+                    val id = rows.getColumnIndexOrThrow(ID)
+                    val address = rows.getColumnIndexOrThrow("address")
+                    while (rows.moveToNext()) rows.getString(address)?.let { addresses[rows.getLong(id)] = it }
+                }
+        }
+        return memberIds.mapValues { (_, ids) ->
+            ids.mapNotNull(addresses::get).takeIf { it.size == ids.size }.orEmpty()
+        }
+    }
+
+    private fun isPhoneRecipient(address: String): Boolean {
+        val number = address.filter { it == '+' || it in '0'..'9' }
+        return address.matches(Regex("[+0-9(). -]{2,40}")) && number.matches(Regex("\\+?[0-9]{2,20}"))
     }
 
     private fun participants(row: Row): List<String> = buildList {

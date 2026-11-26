@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir=$(dirname "${BASH_SOURCE[0]}")
 source "$script_dir/emulator-sms-common.sh"
 mode=${2:-stock}
-[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject || $mode == --send-photo || $mode == --send-photo-only ]]
+[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject || $mode == --send-photo || $mode == --send-photo-only || $mode == --reply ]]
 
 [[ $(device "$primary" shell getprop ro.build.version.sdk) == 33 ]]
 [[ $(device "$primary" shell su 0 id -u) == 0 ]]
@@ -230,6 +230,49 @@ if [[ $sent != *"m_id=$confirmation"* ]] || ! grep -Fq 'Accepted synthetic group
   exit 1
 fi
 echo 'Verified stock group MMS reached the local carrier fixture and Android persisted its confirmation in Sent.'
+
+if [[ $mode == --reply ]]; then
+  reply="Reply$marker"
+  device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
+  device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+  start "$primary"
+  tap_text "$primary" "$marker"
+  wait_for_text "$primary" 'Text message'
+  tap_text "$primary" 'Text message'
+  device "$primary" shell input text "$reply"
+  tap_text "$primary" Back
+  start "$primary"
+  tap_text "$primary" "$marker"
+  wait_for_text "$primary" "$reply"
+  tap_text "$primary" 'Send group MMS'
+  for _ in {1..15}; do
+    sent=$(device "$primary" shell su 0 content query --uri content://mms/sent --projection m_id)
+    if [[ $sent == *"m_id=$confirmation-reply"* ]]; then break; fi
+    sleep 1
+  done
+  [[ $sent == *"m_id=$confirmation-reply"* ]]
+  start "$primary"
+  tap_text "$primary" "$reply"
+  wait_for_text "$primary" "$marker"
+  wait_for_text "$primary" 'MMS · Sent'
+  [[ $(grep -Fc 'Accepted synthetic group MMS' "$server_log") == 2 ]]
+  same_thread=$(device "$primary" shell su 0 sqlite3 \
+    /data/user/0/com.android.providers.telephony/databases/mmssms.db <<SQL
+SELECT COUNT(DISTINCT thread_id) FROM pdu WHERE msg_box = 2
+  AND m_id IN ('$confirmation', '$confirmation-reply');
+SQL
+  )
+  [[ $same_thread == 1 ]]
+  rows=$(device "$primary" shell su 0 sqlite3 \
+    /data/user/0/com.android.providers.telephony/databases/mmssms.db <<SQL
+SELECT a.address FROM addr a JOIN pdu p ON a.msg_id = p._id
+WHERE p.m_id = '$confirmation-reply' AND a.type = 151 ORDER BY a.address;
+SQL
+  )
+  [[ $rows == "$(printf '%s\n%s' "$recipient_two" "$recipient_one")" ]]
+  echo 'Verified the group reply draft after restart, both carrier recipients, and the same Sent conversation.'
+  exit 0
+fi
 
 subscription=$(device "$primary" shell su 0 content query --uri content://mms/sent --projection m_id:sub_id |
   sed -nE "s/^.*m_id=$confirmation, sub_id=([0-9]+)$/\1/p")

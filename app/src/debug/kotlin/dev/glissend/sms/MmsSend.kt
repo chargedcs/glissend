@@ -47,7 +47,7 @@ class MmsSentReceiver : BroadcastReceiver() {
 }
 
 internal object MmsSend {
-    fun send(context: Context, address: String, text: String, photo: Uri?): Conversation {
+    fun send(context: Context, address: String, text: String, photo: Uri?, replyThread: Long?): Conversation {
         check(context.isDefaultSms())
         require(text.length <= 6000 && (text.isNotBlank() || photo != null)) {
             "Add a photo or enter a message of up to 6000 characters."
@@ -98,6 +98,9 @@ internal object MmsSend {
         val file = outgoingFile(context, transaction)
         val provider = context.contentResolver
         val thread = Threads.getOrCreateThreadId(context, numbers.toSet())
+        require(replyThread == null || replyThread == thread) {
+            "The saved recipients no longer match this conversation."
+        }
         var row: Uri? = null
         val id: Long
         try {
@@ -158,7 +161,8 @@ internal object MmsSend {
         } catch (_: RuntimeException) {
             // Submission can cross the binder boundary before an error reaches this process.
         }
-        return Conversation(thread, numbers.singleOrNull().orEmpty(), numbers.joinToString(", "), text, time)
+        val replyAddress = numbers.sorted().joinToString(", ")
+        return Conversation(thread, replyAddress, numbers.joinToString(", "), text, time)
     }
 
     fun receive(context: Context, intent: Intent, result: Int) {
