@@ -1,9 +1,18 @@
 package dev.glissend.sms
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.database.sqlite.SQLiteException
+import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.telephony.PhoneNumberUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +89,40 @@ internal fun LiveInbox(
     var error by remember { mutableStateOf<String?>(null) }
     var editor by remember { mutableStateOf<ComposerFields?>(null) }
     var draftKey by remember { mutableStateOf<String?>(null) }
+    var pickerEditor by remember { mutableStateOf<ComposerFields?>(null) }
+    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val fields = pickerEditor
+        pickerEditor = null
+        if (result.resultCode == Activity.RESULT_OK && fields != null && fields === editor && !sending) {
+            val uri = result.data?.data
+            if (uri?.scheme == "content" && uri.authority == ContactsContract.AUTHORITY) {
+                scope.launch {
+                    val number = withContext(Dispatchers.IO) {
+                        try {
+                            context.contentResolver.query(uri, arrayOf(Phone.NUMBER), null, null, null)?.use { row ->
+                                if (row.moveToFirst()) row.getString(0)?.let(PhoneNumberUtils::stripSeparators) else null
+                            }
+                        } catch (_: SecurityException) {
+                            null
+                        } catch (_: IllegalArgumentException) {
+                            null
+                        } catch (_: SQLiteException) {
+                            null
+                        }
+                    }
+                    if (fields === editor && !sending) {
+                        if (number.isNullOrBlank()) error = "Could not read the selected phone number."
+                        else {
+                            fields.address.setTextAndPlaceCursorAtEnd(number)
+                            error = null
+                        }
+                    }
+                }
+            } else {
+                error = "Could not read the selected phone number."
+            }
+        }
+    }
 
     LaunchedEffect(editor, draftKey, sending) {
         val fields = editor ?: return@LaunchedEffect
@@ -170,6 +213,15 @@ internal fun LiveInbox(
         sending = sending,
         error = error,
         composerFields = editor,
+        pickRecipient = {
+            pickerEditor = editor
+            try {
+                contactPicker.launch(Intent(Intent.ACTION_PICK).setType(Phone.CONTENT_TYPE))
+            } catch (_: ActivityNotFoundException) {
+                pickerEditor = null
+                error = "A contacts picker is unavailable."
+            }
+        },
         onSelect = {
             error = null
             messages = SmsPage()
