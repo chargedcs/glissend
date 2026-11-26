@@ -1,11 +1,65 @@
-"""Loopback-only MMSC fixture for synthetic emulator MMS submissions."""
+"""Loopback-only MMSC fixture for synthetic emulator MMS traffic."""
 
 import sys
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from time import time
+
+
+SENDER = "2025550193"
+PHONE = SENDER.encode("ascii") + b"/TYPE=PLMN\0"
+ORIGINATOR = b"\x89" + bytes([len(PHONE) + 1]) + b"\x80" + PHONE
+MIME = "application/vnd.wap.mms-message"
+
+
+def long_integer(value):
+    data = value.to_bytes((value.bit_length() + 7) // 8, "big")
+    return bytes([len(data)]) + data
+
+
+def semi_octets(digits):
+    return bytes.fromhex("".join(second + first for first, second in zip(digits[::2], digits[1::2])))
+
+
+def notification(port, transaction):
+    location = f"http://10.0.2.2:{port}/retrieve/{transaction.decode('ascii')}".encode("ascii")
+    mms = (
+        b"\x8c\x82\x98" + transaction + b"\0\x8d\x92" + ORIGINATOR
+        + b"\x8a\x80\x8e" + long_integer(1024)
+        + b"\x88\x04\x81" + long_integer(3600)
+        + b"\x83" + location + b"\0"
+    )
+    # A port-addressed WSP Push with MMS content type.
+    wap = b"\x06\x05\x04\x0b\x84\x23\xf0\x01\x06\x01\xbe" + mms
+    timestamp = semi_octets(datetime.now(timezone.utc).strftime("%y%m%d%H%M%S")) + b"\x00"
+    assert len(wap) <= 140
+    return (
+        b"\x00\x40" + bytes([len(SENDER)]) + b"\x81" + semi_octets(SENDER)
+        + b"\x00\x15" + timestamp + bytes([len(wap)]) + wap
+    )
 
 
 class Mmsc(BaseHTTPRequestHandler):
     timeout = 5
+
+    def reply(self, response):
+        self.send_response(200)
+        self.send_header("Content-Type", MIME)
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
+    def do_GET(self):
+        if self.path != f"/retrieve/{inbound_id.decode('ascii')}":
+            self.send_error(404)
+            return
+        retrieve = (
+            b"\x8c\x84\x8d\x92\x85" + long_integer(int(time())) + ORIGINATOR
+            + b"\x8b" + inbound_id + b"\0\x99\x80\x84\xa3\x01\x01"
+            + bytes([len(inbound_text)]) + b"\x83" + inbound_text
+        )
+        self.reply(retrieve)
+        print("Served synthetic incoming MMS", flush=True)
 
     def do_POST(self):
         try:
@@ -21,27 +75,29 @@ class Mmsc(BaseHTTPRequestHandler):
         transaction, terminated, _ = payload[3:104].partition(b"\x00")
         if (
             len(payload) != length
-            or not payload.startswith(b"\x8c\x80\x98")
             or not transaction
             or not terminated
             or not all(32 <= char <= 126 for char in transaction)
-            or any(marker not in payload for marker in expected)
         ):
             self.send_error(400)
             return
+        if payload.startswith((b"\x8c\x83\x98", b"\x8c\x85\x98")) and transaction == inbound_id:
+            self.reply(b"")
+            return
+        if not payload.startswith(b"\x8c\x80\x98") or any(marker not in payload for marker in expected):
+            self.send_error(400)
+            return
 
-        response = b"\x8c\x81\x98" + transaction + b"\x00\x8d\x92\x92\x80\x8b" + message_id + b"\x00"
-        self.send_response(200)
-        self.send_header("Content-Type", "application/vnd.wap.mms-message")
-        self.send_header("Content-Length", str(len(response)))
-        self.end_headers()
-        self.wfile.write(response)
+        response = b"\x8c\x81\x98" + transaction + b"\x00\x8d\x92\x92\x80\x8b" + outbound_id + b"\x00"
+        self.reply(response)
         print("Accepted synthetic group MMS", flush=True)
 
 
 if __name__ == "__main__":
-    message_id = sys.argv[1].encode("ascii")
-    expected = [marker.encode("ascii") for marker in sys.argv[2:]]
-    with HTTPServer(("127.0.0.1", 0), Mmsc) as server:
-        print(server.server_port, flush=True)
-        server.serve_forever()
+    if sys.argv[1] == "--notification":
+        print(notification(int(sys.argv[2]), sys.argv[3].encode("ascii")).hex())
+    else:
+        outbound_id, inbound_id, inbound_text, *expected = [item.encode("ascii") for item in sys.argv[1:]]
+        with HTTPServer(("127.0.0.1", 0), Mmsc) as server:
+            print(server.server_port, flush=True)
+            server.serve_forever()
