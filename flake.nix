@@ -13,8 +13,8 @@
           android_sdk.accept_license = true;
         };
       };
-      composeSdk = emulator: pkgs.androidenv.composeAndroidPackages {
-        platformVersions = if emulator then [ "36" ] else [ "37.1" ];
+      composeSdk = platform: emulator: pkgs.androidenv.composeAndroidPackages {
+        platformVersions = [ platform ];
         buildToolsVersions = [ "36.0.0" ];
         platformToolsVersion = "37.0.1";
         cmdLineToolsVersion = "23.0";
@@ -23,10 +23,13 @@
         systemImageTypes = [ "default" ];
         abiVersions = [ "x86_64" ];
       };
-      sdk = (composeSdk false).androidsdk;
+      sdk = (composeSdk "37.1" false).androidsdk;
       sdkRoot = "${sdk}/libexec/android-sdk";
     in {
-      packages.${system}.emulator-sdk = (composeSdk true).androidsdk;
+      packages.${system} = {
+        emulator-sdk = (composeSdk "36" true).androidsdk;
+        emulator-sdk-33 = (composeSdk "33" true).androidsdk;
+      };
       devShells.${system}.default = pkgs.mkShell {
         packages = [ pkgs.jdk17 sdk pkgs.python3 ];
         JAVA_HOME = "${pkgs.jdk17}";

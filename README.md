@@ -20,6 +20,8 @@ ANDROID_HOME="$sdk" "$sdk/cmdline-tools/23.0/bin/avdmanager" create avd \
 ANDROID_HOME="$sdk" "$sdk/emulator/emulator" @glissend-test -port 5554 -no-snapshot -gpu swiftshader
 ```
 
+For Android 13, build `.#emulator-sdk-33` and use `system-images;android-33;default;x86_64` with a separate AVD.
+
 Run from the development shell with the emulator booted.
 
 ```sh

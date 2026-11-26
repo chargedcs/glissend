@@ -30,3 +30,5 @@ Use [Android Telephony](https://developer.android.com/reference/android/provider
 The tagged Gradle wrapper JAR and distribution checksums match Gradle's official 9.8.2 values. [Gradle release checksums](https://gradle.org/release-checksums/)
 
 The provider-backed history regression found an older text whose preview had been replaced by a newer text. The older APK failed that test. Two synthetic paging fixtures verified that the first 60 conversations and first 100 messages can expand to reveal older records. A separate airplane-mode sample verified that an actual negative modem callback leaves the outbound message visible as Send failed.
+
+The UI and SMS smoke scripts passed on Android 13 (API 33) using the pinned `emulator-sdk-33` output. The API 33 sender's modem accepted the peer-addressed message, but the receiving emulator did not display it. Peer routing remains unverified on both tested Android generations.
