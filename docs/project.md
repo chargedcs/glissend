@@ -10,6 +10,7 @@ Glissend pairs glissando with send. It is a proposed one-word app name and has n
 - [x] Receive and persist an inbound SMS from the emulator console. Submit single-part and multipart outbound SMS and reconcile the saved row from every modem callback.
 - [x] Search full SMS history by message text or address. Load conversations in groups of 60 and thread history in groups of 100. Verify a failed virtual-radio submission remains visible.
 - [x] Persist drafts entered from the inbox and from existing threads in app-private storage.
+- [x] Choose an SMS recipient through the system picker with access to the selected phone number only.
 - [ ] Verify peer delivery and multi-SIM choices. Complete default SMS entry points, contact names and safe deletion.
 - [ ] Handle MMS in the SMS role, including WAP push, text attachments, group addressing and carrier-bound send/download. Complete only after representative emulator fixtures pass. Keep external transport within Android telephony and keep incoming media local.
 - [ ] Finish release verification across API levels, including manifest, offline startup, carrier fixtures, distribution notices and reproducible tests. No physical phone required.
@@ -35,3 +36,7 @@ The provider-backed history regression found an older text whose preview had bee
 The UI and SMS smoke scripts passed on Android 13 (API 33) using the pinned `emulator-sdk-33` output. The API 33 sender's modem accepted the peer-addressed message, but the receiving emulator did not display it. Peer routing remains unverified on both tested Android generations.
 
 The Android 16 `scripts/smoke-drafts.sh emulator-5556` check reproduced draft loss on the previous APK. It passed with local new-message and reply drafts, including reopening after process restart and clearing a draft after send. The SMS suite passed again. Shared SENDTO drafts remain separate in memory and do not replace saved local drafts.
+
+The Android 16 contact-picker smoke test covers cancellation and choosing a synthetic number from the system Contacts app. The APK declares neither contacts nor Internet permissions. Glissend copies the selected number into the editable recipient field. Debug and unsigned release assemblies, debug lint, and the Android 16 SMS smoke suite passed with the picker installed.
+
+A control using stock Android Messaging on both Android 13 emulators reproduced the peer-routing failure. The virtual radio returned a successful SEND_SMS result for the peer's console port, and the peer inbox remained empty. Use separate virtual modem submission and console-injected receipt tests until peer routing works. [Android's documented emulator SMS flow](https://developer.android.com/studio/run/emulator-networking-voice)

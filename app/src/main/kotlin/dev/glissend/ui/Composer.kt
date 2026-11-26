@@ -38,6 +38,7 @@ internal fun Composer(
     fields: ComposerFields?,
     sending: Boolean,
     error: String?,
+    pickRecipient: (() -> Unit)?,
     onSend: (String, String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -47,11 +48,22 @@ internal fun Composer(
     val body = editor.body
     Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 7.dp)) {
         if (selected == null) {
-            Field(
-                address, "Recipient number",
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                keyboardType = KeyboardType.Phone, singleLine = true, enabled = !sending,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Field(
+                    address, "Recipient number",
+                    Modifier.weight(1f).padding(horizontal = 4.dp),
+                    keyboardType = KeyboardType.Phone, singleLine = true, enabled = !sending,
+                )
+                if (pickRecipient != null) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .clickable(enabled = !sending, onClick = pickRecipient),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(Symbol.Contact, "Choose recipient from contacts", colors.primary)
+                    }
+                }
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Field(body, "Text message", Modifier.weight(1f).padding(start = 4.dp), enabled = !sending)

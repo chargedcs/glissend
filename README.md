@@ -29,6 +29,7 @@ adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
 scripts/smoke-ui.sh emulator-5554
 scripts/smoke-sms.sh emulator-5554
 scripts/smoke-drafts.sh emulator-5554
+scripts/smoke-contacts.sh emulator-5554
 ```
 
 The UI demo uses fictional conversations and sends within app memory. The SMS test needs a disposable AVD whose name starts with `glissend-`. It tests default-role changes, receipt via the emulator console and submission via Android’s virtual modem. SMS role access is currently a debug preview while the MMS flow is in development. See [the implementation checklist](docs/project.md) for current SMS support and [the Liquid Glass research](docs/liquid-glass.md) for the renderer and design decisions.
