@@ -55,6 +55,7 @@ internal data class ComposeRequest(
     val body: String,
     val sequence: Long,
     val validation: String? = null,
+    val forceMms: Boolean = false,
 )
 
 @Composable
@@ -114,7 +115,9 @@ internal fun LiveInbox(
                     if (fields === editor && !sending) {
                         if (number.isNullOrBlank()) error = "Could not read the selected phone number."
                         else {
-                            fields.address.setTextAndPlaceCursorAtEnd(number)
+                            val previous = fields.address.text.toString().substringBeforeLast(',', "")
+                            val address = if (previous.isEmpty()) number else "$previous, $number"
+                            fields.address.setTextAndPlaceCursorAtEnd(address)
                             error = null
                         }
                     }
@@ -139,7 +142,7 @@ internal fun LiveInbox(
             selected = null
             messages = SmsPage()
             draftKey = null
-            editor = ComposerFields(request.address, request.body)
+            editor = ComposerFields(request.address, request.body, request.forceMms)
             error = request.validation
             composing = true
             consumeRequest(request.sequence)
@@ -153,7 +156,10 @@ internal fun LiveInbox(
     LaunchedEffect(store, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
-                withContext(Dispatchers.IO) { store.reconcileSendResults() }
+                withContext(Dispatchers.IO) {
+                    store.reconcileSendResults()
+                    MmsSend.reconcile(context)
+                }
             } catch (_: SQLiteException) {
                 // Keep durable outcomes available for the next role or foreground transition.
             } catch (_: SecurityException) {
@@ -266,11 +272,13 @@ internal fun LiveInbox(
                 error = null
                 scope.launch {
                     try {
-                        val sent = withContext(Dispatchers.IO) { store.send(address, body) }
+                        val useMms = editor?.forceMms == true || ',' in address
+                        val sent = withContext(Dispatchers.IO) {
+                            if (useMms) MmsSend.send(context, address, body) else store.send(address, body)
+                        }
                         if (sendingDraft != null) drafts.clear(sendingDraft)
-                        val threadDraft = "thread:${sent.address}"
-                        editor = drafts.open(threadDraft, sent.address)
-                        draftKey = threadDraft
+                        draftKey = sent.address.takeIf(String::isNotEmpty)?.let { "thread:$it" }
+                        editor = draftKey?.let { drafts.open(it, sent.address) }
                         if (sent.id != selected?.id) messages = SmsPage()
                         selected = sent
                         composing = false

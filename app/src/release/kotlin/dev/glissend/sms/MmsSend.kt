@@ -1,0 +1,11 @@
+package dev.glissend.sms
+
+import android.content.Context
+import dev.glissend.ui.Conversation
+
+internal object MmsSend {
+    fun send(context: Context, address: String, text: String): Conversation =
+        error("MMS sending is unavailable in this build.")
+
+    fun reconcile(context: Context) = Unit
+}

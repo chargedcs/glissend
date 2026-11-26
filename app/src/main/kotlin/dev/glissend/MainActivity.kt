@@ -95,15 +95,16 @@ class MainActivity : ComponentActivity() {
     private fun openComposeIntent(intent: Intent) {
         if (intent.action != Intent.ACTION_SENDTO) return
         val target = intent.data ?: return
-        if (target.scheme !in listOf("sms", "smsto")) return
+        if (target.scheme !in listOf("sms", "smsto", "mms", "mmsto")) return
+        val mms = target.scheme in listOf("mms", "mmsto")
         val address = target.schemeSpecificPart.substringBefore('?')
         val body = (intent.getStringExtra("sms_body") ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()).orEmpty()
         val validation = when {
-            address.length > 40 -> "The shared recipient is too long."
+            address.length > (if (mms || ',' in address) 410 else 40) -> "The shared recipient is too long."
             body.length > 6000 -> "The shared message is too long."
             else -> null
         }
-        composeRequest = if (validation == null) ComposeRequest(address, body, ++requestSequence)
+        composeRequest = if (validation == null) ComposeRequest(address, body, ++requestSequence, forceMms = mms)
             else ComposeRequest("", "", ++requestSequence, validation)
         setIntent(Intent(Intent.ACTION_MAIN))
     }

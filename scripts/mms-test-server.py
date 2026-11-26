@@ -115,6 +115,11 @@ class Mmsc(BaseHTTPRequestHandler):
             self.send_error(400)
             return
 
+        if sys.argv[1] == "--send-reject":
+            self.reply(b"\x8c\x81\x98" + transaction + b"\x00\x8d\x92\x92\xe0")
+            print("Rejected synthetic group MMS", flush=True)
+            return
+
         response = b"\x8c\x81\x98" + transaction + b"\x00\x8d\x92\x92\x80\x8b" + outbound_id + b"\x00"
         self.reply(response)
         print("Accepted synthetic group MMS", flush=True)
