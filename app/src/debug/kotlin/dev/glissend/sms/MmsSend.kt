@@ -47,9 +47,11 @@ class MmsSentReceiver : BroadcastReceiver() {
 }
 
 internal object MmsSend {
-    fun send(context: Context, address: String, text: String): Conversation {
+    fun send(context: Context, address: String, text: String, photo: Uri?): Conversation {
         check(context.isDefaultSms())
-        require(text.isNotBlank() && text.length <= 6000) { "Enter a message of up to 6000 characters." }
+        require(text.length <= 6000 && (text.isNotBlank() || photo != null)) {
+            "Add a photo or enter a message of up to 6000 characters."
+        }
         val recipients = address.split(',')
         require(recipients.size in 1..10) { "Enter up to 10 recipients." }
         val numbers = recipients.map { raw ->
@@ -63,6 +65,11 @@ internal object MmsSend {
         val subscription = SubscriptionManager.getDefaultSmsSubscriptionId()
         check(SubscriptionManager.isValidSubscriptionId(subscription)) { "Choose a default SMS SIM in Android Settings." }
         val manager = context.getSystemService(SmsManager::class.java).createForSubscriptionId(subscription)
+        val carrierLimit = runCatching {
+            manager.carrierConfigValues.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE)
+        }.getOrDefault(0).takeIf { it > 0 } ?: 300_000
+        val caption = text.toByteArray()
+        val image = photo?.let { encodeMmsPhoto(context, it, minOf(carrierLimit, 1_048_576) - caption.size - 2048) }
         val transaction = UUID.randomUUID().toString()
         val time = System.currentTimeMillis()
         val pdu = SendReq().apply {
@@ -73,15 +80,21 @@ internal object MmsSend {
             deliveryReport = PduHeaders.VALUE_NO
             readReport = PduHeaders.VALUE_NO
             body = PduBody().apply {
-                addPart(PduPart().apply {
+                if (text.isNotBlank()) addPart(PduPart().apply {
                     contentType = "text/plain".toByteArray()
                     contentLocation = "text.txt".toByteArray()
                     charset = 106
-                    data = text.toByteArray()
+                    data = caption
+                })
+                if (image != null) addPart(PduPart().apply {
+                    contentType = "image/jpeg".toByteArray()
+                    contentLocation = "photo.jpg".toByteArray()
+                    data = image
                 })
             }
         }
         val bytes = PduComposer(context, pdu).make() ?: error("Could not encode the MMS.")
+        require(bytes.size <= carrierLimit) { "The message exceeds your carrier's MMS limit." }
         val file = outgoingFile(context, transaction)
         val provider = context.contentResolver
         val thread = Threads.getOrCreateThreadId(context, numbers.toSet())
@@ -110,12 +123,21 @@ internal object MmsSend {
                     put(Mms.Addr.TYPE, PduHeaders.TO)
                 }))
             }
-            checkNotNull(provider.insert(Uri.withAppendedPath(row, "part"), ContentValues().apply {
+            val parts = Uri.withAppendedPath(row, "part")
+            if (text.isNotBlank()) checkNotNull(provider.insert(parts, ContentValues().apply {
                 put(Mms.Part.CONTENT_TYPE, "text/plain")
                 put(Mms.Part.CHARSET, 106)
                 put(Mms.Part.SEQ, 0)
                 put(Mms.Part.TEXT, text)
             }))
+            if (image != null) {
+                val savedPhoto = checkNotNull(provider.insert(parts, ContentValues().apply {
+                    put(Mms.Part.CONTENT_TYPE, "image/jpeg")
+                    put(Mms.Part.CONTENT_LOCATION, "photo.jpg")
+                    put(Mms.Part.SEQ, 1)
+                }))
+                checkNotNull(provider.openOutputStream(savedPhoto)).use { it.write(image) }
+            }
             check(provider.update(row, ContentValues().apply {
                 put(Mms.MESSAGE_BOX, Mms.MESSAGE_BOX_OUTBOX)
             }, null, null) == 1)
@@ -136,7 +158,7 @@ internal object MmsSend {
         } catch (_: RuntimeException) {
             // Submission can cross the binder boundary before an error reaches this process.
         }
-        return Conversation(thread, "", numbers.joinToString(", "), text, time)
+        return Conversation(thread, numbers.singleOrNull().orEmpty(), numbers.joinToString(", "), text, time)
     }
 
     fun receive(context: Context, intent: Intent, result: Int) {

@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir=$(dirname "${BASH_SOURCE[0]}")
 source "$script_dir/emulator-sms-common.sh"
 mode=${2:-stock}
-[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject ]]
+[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject || $mode == --send-photo || $mode == --send-photo-only ]]
 
 [[ $(device "$primary" shell getprop ro.build.version.sdk) == 33 ]]
 [[ $(device "$primary" shell su 0 id -u) == 0 ]]
@@ -38,9 +38,20 @@ marker="GlissendCarrier$(date +%s)"
 confirmation="fixture-$marker"
 inbound="inbound-${marker#GlissendCarrier}"
 inbound_text="Received$marker"
-GLISSEND_MMS_TEST_GATE="$scratch/allow-response" python3 "$script_dir/mms-test-server.py" "$mode" "$confirmation" "$inbound" "$inbound_text" "$marker" "$recipient_one" "$recipient_two" > "$server_log" 2>&1 &
+expected=("$marker" "$recipient_one" "$recipient_two")
+if [[ $mode == --send-photo-only ]]; then expected=("$recipient_one"); fi
+GLISSEND_MMS_TEST_GATE="$scratch/allow-response" python3 "$script_dir/mms-test-server.py" "$mode" "$confirmation" "$inbound" "$inbound_text" "${expected[@]}" > "$server_log" 2>&1 &
 server_pid=$!
 local_mmsc=
+test_photo=
+rotation=
+restore_rotation() {
+  case $rotation in
+    free) device "$primary" shell wm user-rotation free ;;
+    'lock '[0-3]) device "$primary" shell wm user-rotation lock "${rotation#lock }" ;;
+  esac
+  rotation=
+}
 restore() {
   local status=$?
   trap - EXIT
@@ -54,6 +65,11 @@ restore() {
   fi
   if [[ $mode != stock ]]; then
     device "$primary" shell cmd role add-role-holder --user 0 "$role" "$stock" || status=1
+  fi
+  if [[ -n $rotation ]]; then restore_rotation || status=1; fi
+  if [[ -n $test_photo ]]; then
+    device "$primary" shell rm -f "$test_photo" || status=1
+    device "$primary" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$test_photo" >/dev/null || status=1
   fi
   device "$primary" shell rm -f "$injector" || status=1
   kill "$server_pid" 2>/dev/null || true
@@ -76,7 +92,31 @@ replace_mmsc "$original_mmsc" "$local_mmsc"
 device "$primary" shell su 0 cmd phone cc set-value enabledMMS true >/dev/null
 [[ $(carrier_enabled) == *true* ]]
 
-if [[ $mode == --send || $mode == --send-reject ]]; then
+pick_fixture_photo() {
+  tap_text "$primary" 'Attach photo'
+  wait_for_text "$primary" 'Photo taken on'
+  if [[ ${1:-} == rotate ]]; then
+    rotation=$(device "$primary" shell wm user-rotation)
+    [[ $rotation == free || $rotation == 'lock '[0-3] ]]
+    device "$primary" shell wm user-rotation lock 1
+  fi
+  label=$(window "$primary" | python3 -c '
+import sys
+import xml.etree.ElementTree as ET
+for node in ET.parse(sys.stdin).iter("node"):
+    label = node.get("content-desc", "")
+    if label.startswith("Photo taken on"):
+        print(label)
+        break
+else:
+    raise SystemExit("The disposable emulator picker does not show the test photo.")
+')
+  tap_text "$primary" "$label"
+  wait_for_text "$primary" 'Selected photo'
+  if [[ -n $rotation ]]; then restore_rotation; fi
+}
+
+if [[ $mode == --send || $mode == --send-reject || $mode == --send-photo || $mode == --send-photo-only ]]; then
   device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
   device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
   start "$primary"
@@ -84,6 +124,31 @@ if [[ $mode == --send || $mode == --send-reject ]]; then
     device "$primary" shell am start -p "$app" -a android.intent.action.SENDTO \
       -d "mmsto:$recipient_one,$recipient_two" --es sms_body "$marker"
     wait_for_text "$primary" "$marker"
+    settlement='MMS · Sent'
+  elif [[ $mode == --send-photo || $mode == --send-photo-only ]]; then
+    test_photo="/sdcard/Pictures/${scratch##*/}.png"
+    python3 "$script_dir/mms-test-server.py" --fixture-image > "$scratch/photo.png"
+    device "$primary" push "$scratch/photo.png" "$test_photo"
+    device "$primary" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$test_photo"
+    tap_text "$primary" 'New message'
+    tap_text "$primary" 'Recipient number'
+    device "$primary" shell input text "$recipient_one"
+    if [[ $mode == --send-photo ]]; then
+      tap_text "$primary" 'Add another recipient'
+      device "$primary" shell input text "$recipient_two"
+      tap_text "$primary" 'Text message'
+      device "$primary" shell input text "$marker"
+      pick_fixture_photo
+      tap_text "$primary" 'Remove photo'
+      ui=$(window "$primary")
+      [[ $ui != *'Photo attached'* ]]
+      pick_fixture_photo
+    else
+      pick_fixture_photo rotate
+    fi
+    start "$primary"
+    tap_text "$primary" 'New message'
+    wait_for_text "$primary" 'Selected photo'
     settlement='MMS · Sent'
   else
     tap_text "$primary" 'New message'
@@ -95,17 +160,49 @@ if [[ $mode == --send || $mode == --send-reject ]]; then
     device "$primary" shell input text "$marker"
     settlement='MMS · Send failed'
   fi
-  wait_for_text "$primary" 'Group MMS'
-  tap_text "$primary" 'Send group MMS'
+  if [[ $mode == --send-photo-only ]]; then
+    tap_text "$primary" 'Send MMS'
+  else
+    wait_for_text "$primary" 'Group MMS'
+    tap_text "$primary" 'Send group MMS'
+  fi
   wait_for_text "$primary" "$settlement"
   start "$primary"
-  tap_text "$primary" "$marker"
+  if [[ $mode == --send-photo ]]; then
+    tap_text "$primary" "$recipient_one, $recipient_two"
+    wait_for_text "$primary" "$marker"
+  elif [[ $mode == --send-photo-only ]]; then
+    tap_text "$primary" "$recipient_one"
+    wait_for_text "$primary" 'Send text message'
+  else
+    tap_text "$primary" "$marker"
+  fi
   wait_for_text "$primary" "$settlement"
-  if [[ $mode == --send ]]; then
+  if [[ $mode != --send-reject ]]; then
     sent=$(device "$primary" shell su 0 content query --uri content://mms/sent --projection m_id)
     [[ $sent == *"m_id=$confirmation"* ]]
     grep -Fq 'Accepted synthetic group MMS' "$server_log"
     echo 'Verified Glissend submitted group MMS and persisted the correlated carrier confirmation.'
+    if [[ $mode == --send-photo || $mode == --send-photo-only ]]; then
+      checksum=$(sed -n 's/^Photo checksum //p' "$server_log")
+      [[ $checksum =~ ^[a-f0-9]{64}$ ]]
+      stored=$(device "$primary" shell su 0 sqlite3 \
+        /data/user/0/com.android.providers.telephony/databases/mmssms.db <<SQL
+SELECT part._data FROM part JOIN pdu ON pdu._id = part.mid
+WHERE pdu.m_id = '$confirmation' AND part.ct = 'image/jpeg';
+SQL
+      )
+      [[ $stored == /data/*/app_parts/* ]]
+      [[ $(device "$primary" shell su 0 sha256sum "$stored") == "$checksum "* ]]
+      wait_for_text "$primary" 'Open image attachment'
+      tap_text "$primary" 'Open image attachment'
+      wait_for_text "$primary" 'MMS image attachment'
+      if [[ $mode == --send-photo-only ]]; then
+        echo 'Verified image-only MMS, picker rotation, and the one-recipient reply composer.'
+      else
+        echo 'Verified photo picking and removal, draft restoration, and matching carrier and Sent image bytes.'
+      fi
+    fi
   else
     [[ $(grep -Fc 'Rejected synthetic group MMS' "$server_log") == 1 ]]
     echo 'Verified the group composer and that a carrier rejection remains visible after restart.'

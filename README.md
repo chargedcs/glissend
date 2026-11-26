@@ -43,11 +43,13 @@ scripts/smoke-mms-carrier.sh emulator-5560 --download
 scripts/smoke-mms-carrier.sh emulator-5560 --role-loss
 scripts/smoke-mms-carrier.sh emulator-5560 --send
 scripts/smoke-mms-carrier.sh emulator-5560 --send-reject
+scripts/smoke-mms-carrier.sh emulator-5560 --send-photo
+scripts/smoke-mms-carrier.sh emulator-5560 --send-photo-only
 scripts/smoke-mms-history.sh emulator-5560
 scripts/smoke-mms-images.sh emulator-5560
 ```
 
-This control temporarily changes the simulated carrier's MMS settings. It verifies a group send and a WAP-triggered download against a loopback-only server, checks Android's Sent and Inbox providers, and restores the original settings. The history smoke test then opens the resulting group message in Glissend. With the debug APK installed, the notice control verifies that Glissend keeps the incoming MMS available after a restart. The download controls exercise explicit retrieval, retry after an invalid carrier response, attachment integrity, and recovery after the SMS role changes. The send controls verify Glissend's group MMS from an Android share intent and from the new-message composer.
+This control temporarily changes the simulated carrier's MMS settings. It verifies a group send and a WAP-triggered download against a loopback-only server, checks Android's Sent and Inbox providers, and restores the original settings. The history smoke test then opens the resulting group message in Glissend. With the debug APK installed, the notice control verifies that Glissend keeps the incoming MMS available after a restart. The download controls exercise explicit retrieval, retry after an invalid carrier response, attachment integrity, and recovery after the SMS role changes. The send controls verify Glissend's group MMS from an Android share intent and from the new-message composer. The photo controls cover a captioned group MMS and a direct photo without a caption.
 
 ## License
 

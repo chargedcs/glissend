@@ -15,7 +15,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-internal enum class Symbol { Mark, Search, Compose, Back, Close, Send, Contact }
+internal enum class Symbol { Mark, Search, Compose, Back, Close, Send, Contact, Photo }
 
 @Composable
 internal fun Glyph(symbol: Symbol, label: String?, color: Color = MaterialTheme.colorScheme.onSurface) {
@@ -49,6 +49,14 @@ internal fun Glyph(symbol: Symbol, label: String?, color: Color = MaterialTheme.
             Symbol.Close -> {
                 line(7f, 7f, 17f, 17f)
                 line(17f, 7f, 7f, 17f)
+            }
+            Symbol.Photo -> {
+                drawRoundRect(color, pos(3.5f, 5.5f), Size(17f * u, 13f * u),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f * u), style = Stroke(stroke))
+                drawCircle(color, 1.5f * u, pos(8.5f, 10f))
+                line(6f, 16f, 11f, 12f)
+                line(11f, 12f, 14f, 15f)
+                line(14f, 15f, 17f, 12f)
             }
             Symbol.Contact -> {
                 drawCircle(color, 3.2f * u, pos(12f, 7.5f), style = Stroke(stroke))

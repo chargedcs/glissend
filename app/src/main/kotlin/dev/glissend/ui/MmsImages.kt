@@ -64,7 +64,7 @@ internal fun MmsImages(parts: List<Long>) {
                     .semantics { contentDescription = "Open image attachment" },
                 contentAlignment = Alignment.Center,
             ) {
-                AttachmentImage(part, 384, null, ContentScale.Crop)
+                AttachmentImage(ContentUris.withAppendedId(mediaParts, part), 384, null, ContentScale.Crop)
             }
         }
     }
@@ -81,7 +81,7 @@ internal fun MmsImages(parts: List<Long>) {
                         .clip(RoundedCornerShape(18.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AttachmentImage(part, 1600, "MMS image attachment", ContentScale.Fit)
+                    AttachmentImage(ContentUris.withAppendedId(mediaParts, part), 1600, "MMS image attachment", ContentScale.Fit)
                 }
                 TextButton(onClick = { visible = null }) { Text("Close image") }
             }
@@ -89,15 +89,20 @@ internal fun MmsImages(parts: List<Long>) {
     }
 }
 
+@Composable
+internal fun DraftMmsImage(uri: Uri) {
+    AttachmentImage(uri, 144, "Selected photo", ContentScale.Crop)
+}
+
 private data class Preview(val bitmap: ImageBitmap? = null, val failed: Boolean = false)
 
 @Composable
-private fun AttachmentImage(part: Long, maxSide: Int, label: String?, scale: ContentScale) {
+private fun AttachmentImage(uri: Uri, maxSide: Int, label: String?, scale: ContentScale) {
     val provider = LocalContext.current.contentResolver
-    val preview by produceState(Preview(), part, maxSide, provider) {
+    val preview by produceState(Preview(), uri, maxSide, provider) {
+        value = Preview()
         value = withContext(imageDecoding) {
             try {
-                val uri = ContentUris.withAppendedId(mediaParts, part)
                 val source = ImageDecoder.createSource(provider, uri)
                 val image = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                     val size = info.size
