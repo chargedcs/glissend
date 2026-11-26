@@ -34,6 +34,14 @@ scripts/smoke-contacts.sh emulator-5554
 
 The UI demo uses fictional conversations and sends within app memory. The SMS test needs a disposable AVD whose name starts with `glissend-`. It tests default-role changes, receipt via the emulator console and submission via Android’s virtual modem. SMS role access is currently a debug preview while the MMS flow is in development. See [the implementation checklist](docs/project.md) for current SMS support and [the Liquid Glass research](docs/liquid-glass.md) for the renderer and design decisions.
 
+For the MMS carrier control, use a separate disposable Android 13 default x86_64 AVD with stock Messaging as its SMS app and mobile data enabled.
+
+```sh
+scripts/smoke-mms-carrier.sh emulator-5560
+```
+
+This control temporarily changes the simulated carrier's MMS settings. It sends fictional data to a loopback-only server, checks Android's Sent provider and restores the original settings. Glissend's MMS app flow is still in development.
+
 ## License
 
 Apache-2.0. The bundled Inter font has its own [SIL Open Font License](docs/inter-OFL.txt).
