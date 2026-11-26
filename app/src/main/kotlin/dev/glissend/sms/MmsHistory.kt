@@ -17,6 +17,7 @@ private const val TO = 151
 private const val CC = 130
 private const val TEXT = "text/plain"
 private const val SMIL = "application/smil"
+private val imageTypes = setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif")
 
 internal class MmsHistory(private val provider: ContentResolver) {
     private val partUri = Uri.withAppendedPath(Mms.CONTENT_URI, "part")
@@ -25,7 +26,12 @@ internal class MmsHistory(private val provider: ContentResolver) {
         val outgoing get() = box != Mms.MESSAGE_BOX_INBOX
     }
 
-    private data class Entry(val row: Row, val text: String, val attachments: Int) {
+    private data class Entry(
+        val row: Row,
+        val text: String,
+        val attachments: Int,
+        val images: List<Long> = emptyList(),
+    ) {
         val body get() = when {
             row.pending -> text.ifBlank { "Multimedia message available" }
             attachments == 0 -> text.ifBlank { "Multimedia message" }
@@ -62,7 +68,10 @@ internal class MmsHistory(private val provider: ContentResolver) {
                     row.box == Mms.MESSAGE_BOX_OUTBOX -> "MMS · Send unconfirmed"
                     else -> "MMS"
                 }
-                TextMessage(row.id, entry.body, row.time, row.outgoing, status, row.unread, mms = true, downloadable = row.pending && row.retrieveStatus < 224)
+                TextMessage(
+                    row.id, entry.body, row.time, row.outgoing, status, row.unread,
+                    mms = true, downloadable = row.pending && row.retrieveStatus < 224, imageParts = entry.images,
+                )
             },
             entries.size > limit,
         )
@@ -135,25 +144,30 @@ internal class MmsHistory(private val provider: ContentResolver) {
     private fun parts(rows: List<Row>): List<Entry> {
         val text = mutableMapOf<Long, MutableList<String>>()
         val attachments = mutableMapOf<Long, Int>()
+        val images = mutableMapOf<Long, MutableList<Long>>()
         val finished = rows.filterNot(Row::pending)
         if (finished.isEmpty()) return rows.map { Entry(it, "", 0) }
         provider.query(
             partUri,
-            arrayOf(Mms.Part.MSG_ID, Mms.Part.CONTENT_TYPE, Mms.Part.TEXT),
+            arrayOf(Mms.Part.MSG_ID, Mms.Part.CONTENT_TYPE, Mms.Part.TEXT, ID),
             "${Mms.Part.MSG_ID} IN (${finished.joinToString(",") { "?" }})",
             finished.map { it.id.toString() }.toTypedArray(),
             "${Mms.Part.SEQ}, $ID",
         )?.use { parts ->
             while (parts.moveToNext()) {
                 val id = parts.getLong(0)
-                when (parts.getString(1)) {
+                val type = parts.getString(1)
+                when (type) {
                     TEXT -> parts.getString(2)?.let { text.getOrPut(id, ::mutableListOf).add(it) }
                     SMIL -> Unit
-                    else -> attachments[id] = (attachments[id] ?: 0) + 1
+                    else -> {
+                        attachments[id] = (attachments[id] ?: 0) + 1
+                        if (type in imageTypes) images.getOrPut(id, ::mutableListOf).add(parts.getLong(3))
+                    }
                 }
             }
         }
-        return rows.map { Entry(it, text[it.id].orEmpty().joinToString("\n"), attachments[it.id] ?: 0) }
+        return rows.map { Entry(it, text[it.id].orEmpty().joinToString("\n"), attachments[it.id] ?: 0, images[it.id].orEmpty()) }
     }
 
     private fun participants(row: Row): List<String> = buildList {
