@@ -1,5 +1,6 @@
 package dev.glissend.ui
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -17,7 +18,11 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +33,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
-internal class ComposerFields(address: String = "", body: String = "", val forceMms: Boolean = false) {
+internal class ComposerFields(
+    address: String = "",
+    body: String = "",
+    val forceMms: Boolean = false,
+    photo: Uri? = null,
+) {
+    var photo by mutableStateOf(photo)
     val address = TextFieldState(address)
     val body = TextFieldState(body)
 }
@@ -40,6 +51,7 @@ internal fun Composer(
     sending: Boolean,
     error: String?,
     pickRecipient: (() -> Unit)?,
+    pickPhoto: (() -> Unit)?,
     onSend: (String, String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -49,11 +61,12 @@ internal fun Composer(
     val body = editor.body
     val recipient = address.text.toString().trimEnd()
     val group = ',' in recipient
-    val mms = group || editor.forceMms
-    val canSend = recipient.isNotBlank() && !recipient.endsWith(',') && body.text.isNotBlank() && !sending
+    val photo = editor.photo
+    val mms = group || editor.forceMms || photo != null
+    val canSend = recipient.isNotBlank() && !recipient.endsWith(',') && (body.text.isNotBlank() || photo != null) && !sending
     val sendLabel = when {
         group -> "Send group MMS"
-        editor.forceMms -> "Send MMS"
+        mms -> "Send MMS"
         else -> "Send text message"
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 7.dp)) {
@@ -85,7 +98,22 @@ internal fun Composer(
                 }
             }
         }
+        if (photo != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(CircleShape)) {
+                    DraftMmsImage(photo)
+                }
+                Text("Photo attached", Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium)
+                TextButton(enabled = !sending, onClick = { editor.photo = null }) { Text("Remove photo") }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (pickPhoto != null) Box(
+                Modifier.size(48.dp).clip(CircleShape).clickable(enabled = !sending, onClick = pickPhoto),
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(Symbol.Photo, "Attach photo", colors.primary)
+            }
             Field(body, "Text message", Modifier.weight(1f).padding(start = 4.dp), enabled = !sending)
             Box(
                 Modifier.size(48.dp).clip(CircleShape)

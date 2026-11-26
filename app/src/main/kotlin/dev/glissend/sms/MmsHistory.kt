@@ -48,8 +48,10 @@ internal class MmsHistory(private val provider: ContentResolver) {
         return SmsPage(
             visible.map { entry ->
                 val row = entry.row
-                val title = participants(row).joinToString(", ").ifBlank { "Multimedia conversation" }
-                Conversation(row.thread, "", title, entry.body, row.time, row.thread in unread)
+                val people = participants(row)
+                val title = people.joinToString(", ").ifBlank { "Multimedia conversation" }
+                val direct = if (row.outgoing) people.singleOrNull().orEmpty() else ""
+                Conversation(row.thread, direct, title, entry.body, row.time, row.thread in unread)
             },
             entries.size > limit,
         )

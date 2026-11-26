@@ -1,6 +1,7 @@
 """Loopback-only MMSC fixture for synthetic emulator MMS traffic."""
 
 import base64
+import hashlib
 import os
 import sys
 from datetime import datetime, timezone
@@ -115,6 +116,14 @@ class Mmsc(BaseHTTPRequestHandler):
             self.send_error(400)
             return
 
+        if sys.argv[1] in ("--send-photo", "--send-photo-only"):
+            start = payload.find(b"\xff\xd8\xff")
+            end = payload.find(b"\xff\xd9", start)
+            if b"photo.jpg\0" not in payload or start < 0 or end < start:
+                self.send_error(400)
+                return
+            print("Photo checksum", hashlib.sha256(payload[start:end + 2]).hexdigest(), flush=True)
+
         if sys.argv[1] == "--send-reject":
             self.reply(b"\x8c\x81\x98" + transaction + b"\x00\x8d\x92\x92\xe0")
             print("Rejected synthetic group MMS", flush=True)
@@ -128,6 +137,8 @@ class Mmsc(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if sys.argv[1] == "--notification":
         print(notification(int(sys.argv[2]), sys.argv[3].encode("ascii")).hex())
+    elif sys.argv[1] == "--fixture-image":
+        sys.stdout.buffer.write(PIXEL)
     else:
         reject_first_download = sys.argv[1] == "--download"
         include_image = sys.argv[1] in ("--download", "--role-loss")

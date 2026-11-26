@@ -9,6 +9,7 @@ import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.telephony.PhoneNumberUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.input.TextFieldState
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -128,13 +130,47 @@ internal fun LiveInbox(
         }
     }
 
+    var photoEditor by remember { mutableStateOf<ComposerFields?>(null) }
+    var photoDraftKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val fields = photoEditor?.takeIf { it === editor && !sending }
+        val key = photoDraftKey
+        photoEditor = null
+        photoDraftKey = null
+        if (uri?.scheme != "content" || (fields == null && key == null)) return@rememberLauncherForActivityResult
+
+        if (key != null && !drafts.retainPhoto(uri)) {
+            error = "Could not keep access to the selected photo."
+            return@rememberLauncherForActivityResult
+        }
+        if (key != null) {
+            val replyAddress = if (key == "new") "" else key.removePrefix("thread:")
+            val draft = fields ?: drafts.open(key, replyAddress)
+            if (!drafts.save(key, draft.address.text.toString(), draft.body.text.toString(), uri)) {
+                error = "Could not save the selected photo."
+                return@rememberLauncherForActivityResult
+            }
+            if (fields == null && key == "new" && editor == null) {
+                draft.photo = uri
+                editor = draft
+                draftKey = key
+                composing = true
+            }
+        }
+        if (fields != null) fields.photo = uri
+        error = null
+    }
+
     LaunchedEffect(editor, draftKey, sending) {
         val fields = editor ?: return@LaunchedEffect
         val key = draftKey ?: return@LaunchedEffect
         if (sending) return@LaunchedEffect
-        snapshotFlow { fields.address.text.toString() to fields.body.text.toString() }.collect { (address, body) ->
-            if (editor === fields && !sending) drafts.save(key, address, body)
-        }
+        snapshotFlow { Triple(fields.address.text.toString(), fields.body.text.toString(), fields.photo) }
+            .collect { (address, body, photo) ->
+                if (editor === fields && !sending && !drafts.save(key, address, body, photo)) {
+                    error = "Could not save the draft."
+                }
+            }
     }
 
     LaunchedEffect(request, composing, selected?.id, sending, foreground) {
@@ -236,6 +272,19 @@ internal fun LiveInbox(
                 error = "A contacts picker is unavailable."
             }
         },
+        pickPhoto = if (BuildConfig.DEBUG) {
+            {
+                photoEditor = editor
+                photoDraftKey = draftKey
+                try {
+                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                } catch (_: ActivityNotFoundException) {
+                    photoEditor = null
+                    photoDraftKey = null
+                    error = "A system photo picker is unavailable."
+                }
+            }
+        } else null,
         onSelect = {
             error = null
             messages = SmsPage()
@@ -256,7 +305,7 @@ internal fun LiveInbox(
                 val fields = editor
                 val key = draftKey
                 if (fields != null && key != null) {
-                    drafts.save(key, fields.address.text.toString(), fields.body.text.toString())
+                    drafts.save(key, fields.address.text.toString(), fields.body.text.toString(), fields.photo)
                 }
                 selected = null
                 composing = false
@@ -272,9 +321,10 @@ internal fun LiveInbox(
                 error = null
                 scope.launch {
                     try {
-                        val useMms = editor?.forceMms == true || ',' in address
+                        val photo = editor?.photo
+                        val useMms = editor?.forceMms == true || ',' in address || photo != null
                         val sent = withContext(Dispatchers.IO) {
-                            if (useMms) MmsSend.send(context, address, body) else store.send(address, body)
+                            if (useMms) MmsSend.send(context, address, body, photo) else store.send(address, body)
                         }
                         if (sendingDraft != null) drafts.clear(sendingDraft)
                         draftKey = sent.address.takeIf(String::isNotEmpty)?.let { "thread:$it" }
