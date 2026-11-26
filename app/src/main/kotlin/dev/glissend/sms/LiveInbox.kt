@@ -186,9 +186,11 @@ internal fun LiveInbox(
                     val history = withContext(Dispatchers.IO) {
                         val loaded = store.messages(thread, threadLimit)
                         ensureActive()
-                        val unread = loaded.items.filter { it.unread }.map { it.id }
-                        store.markRead(thread, unread)
-                        unread.forEach { cancelIncomingNotification(context, it) }
+                        val (mms, sms) = loaded.items.filter { it.unread }.partition { it.mms }
+                        val texts = sms.map { it.id }
+                        store.markRead(thread, texts)
+                        texts.forEach { cancelIncomingNotification(context, it) }
+                        store.markMmsRead(thread, mms.map { it.id })
                         loaded
                     }
                     messages = history
@@ -225,9 +227,8 @@ internal fun LiveInbox(
         onSelect = {
             error = null
             messages = SmsPage()
-            val key = "thread:${it.address}"
-            draftKey = key
-            editor = drafts.open(key, it.address)
+            draftKey = it.address.takeIf(String::isNotEmpty)?.let { address -> "thread:$address" }
+            editor = draftKey?.let { key -> drafts.open(key, it.address) }
             selected = it
             composing = false
         },
@@ -253,7 +254,7 @@ internal fun LiveInbox(
             }
         },
         onSend = { address, body ->
-            if (!sending && (composing || selected != null)) {
+            if (!sending && (composing || !selected?.address.isNullOrEmpty())) {
                 val sendingDraft = draftKey
                 sending = true
                 error = null

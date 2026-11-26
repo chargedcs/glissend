@@ -10,6 +10,8 @@ import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
 import android.provider.BaseColumns._ID as ID
+import android.provider.Telephony.Mms
+import android.provider.Telephony.MmsSms
 import android.provider.Telephony.Sms
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
@@ -44,12 +46,15 @@ internal data class SmsPage<T>(val items: List<T> = emptyList(), val hasOlder: B
 internal class SmsStore(private val context: Context) {
     private val provider = context.contentResolver
     private val prefs = context.getSharedPreferences("sms_parts", Context.MODE_PRIVATE)
+    private val mms = MmsHistory(provider)
 
     fun changes() = callbackFlow {
         val observer = object : ContentObserver(null) {
             override fun onChange(selfChange: Boolean) { trySend(Unit) }
         }
         provider.registerContentObserver(Sms.CONTENT_URI, true, observer)
+        provider.registerContentObserver(Mms.CONTENT_URI, true, observer)
+        provider.registerContentObserver(MmsSms.CONTENT_URI, true, observer)
         trySend(Unit)
         awaitClose { provider.unregisterContentObserver(observer) }
     }.conflate()
@@ -92,7 +97,16 @@ internal class SmsStore(private val context: Context) {
                 }
             }
         }
-        return SmsPage(visible.map { if (it.id in unread) it.copy(unread = true) else it }, threads.size > limit)
+        val sms = visible.map { if (it.id in unread) it.copy(unread = true) else it }
+        val multimedia = mms.conversations(limit, query)
+        val combined = (sms + multimedia.items).groupBy(Conversation::id).values.map { entries ->
+            val latest = entries.maxBy(Conversation::time)
+            latest.copy(
+                address = entries.firstOrNull { it.address.isNotEmpty() }?.address.orEmpty(),
+                unread = entries.any(Conversation::unread),
+            )
+        }.sortedByDescending(Conversation::time)
+        return SmsPage(combined.take(limit), combined.size > limit || threads.size > limit || multimedia.hasOlder)
     }
 
     fun messages(threadId: Long, limit: Int): SmsPage<TextMessage> {
@@ -118,7 +132,13 @@ internal class SmsStore(private val context: Context) {
                 }
             }
         }.orEmpty()
-        return SmsPage(items.take(limit), items.size > limit)
+        val multimedia = mms.messages(threadId, limit)
+        val combined = (items.take(limit) + multimedia.items).sortedByDescending(TextMessage::time)
+        return SmsPage(combined.take(limit), combined.size > limit || items.size > limit || multimedia.hasOlder)
+    }
+
+    fun markMmsRead(threadId: Long, rows: List<Long>) {
+        if (context.isDefaultSms()) rows.chunked(200).forEach { mms.markRead(threadId, it) }
     }
 
     fun markRead(threadId: Long, rows: List<Long>) {

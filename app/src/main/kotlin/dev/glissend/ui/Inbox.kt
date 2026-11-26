@@ -80,6 +80,7 @@ internal data class TextMessage(
     val outgoing: Boolean,
     val status: String? = null,
     val unread: Boolean = false,
+    val mms: Boolean = false,
 )
 
 @Composable
@@ -222,7 +223,7 @@ internal fun Inbox(
 
             }
 
-            Box(
+            if (selected?.address != "") Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()
                     .padding(horizontal = 21.dp, vertical = 12.dp),
             ) {
@@ -323,9 +324,10 @@ private fun Atmosphere(modifier: Modifier) {
 private fun ConversationRow(conversation: Conversation, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    val hue = remember(conversation.address) {
+    val avatarKey = conversation.address.ifEmpty { conversation.title }
+    val hue = remember(avatarKey) {
         listOf(Color(0xFF93D9CB), Color(0xFF99BCED), Color(0xFFCAB7EA), Color(0xFFFFCAA8), Color(0xFFA5D7EA))[
-            (conversation.address.hashCode() and Int.MAX_VALUE) % 5
+            (avatarKey.hashCode() and Int.MAX_VALUE) % 5
         ]
     }
     Row(
@@ -344,7 +346,9 @@ private fun ConversationRow(conversation: Conversation, onClick: () -> Unit) {
                 .background(Brush.linearGradient(listOf(hue, hue.copy(alpha = 0.61f)))),
             contentAlignment = Alignment.Center,
         ) {
-            Text(initials, color = Color(0xFF13293B), style = type.titleMedium)
+            val ink = Color(0xFF13293B)
+            if (conversation.address.isEmpty()) Glyph(Symbol.Contact, null, ink)
+            else Text(initials, color = ink, style = type.titleMedium)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -377,7 +381,7 @@ private fun Thread(
         contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = headerHeight - 73.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(messages, key = { it.id }) { message ->
+        items(messages, key = { if (it.mms) -it.id else it.id }) { message ->
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start,
