@@ -82,6 +82,7 @@ internal data class TextMessage(
     val unread: Boolean = false,
     val mms: Boolean = false,
     val downloadable: Boolean = false,
+    val imageParts: List<Long> = emptyList(),
 )
 
 @Composable
@@ -403,6 +404,7 @@ private fun Thread(
                             style = type.bodyLarge,
                         )
                     }
+                    if (message.imageParts.isNotEmpty()) MmsImages(message.imageParts)
                     if (message.downloadable && downloadMms != null) {
                         TextButton(onClick = { downloadMms(message.id) }) { Text("Download MMS") }
                     }
