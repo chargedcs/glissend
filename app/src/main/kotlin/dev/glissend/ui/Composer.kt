@@ -27,28 +27,34 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
+internal class ComposerFields(address: String = "", body: String = "") {
+    val address = TextFieldState(address)
+    val body = TextFieldState(body)
+}
+
 @Composable
 internal fun Composer(
     selected: Conversation?,
-    nextAddress: String,
-    nextBody: String,
+    fields: ComposerFields?,
     sending: Boolean,
     error: String?,
     onSend: (String, String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val address = remember(nextAddress, selected?.id) { TextFieldState(selected?.address ?: nextAddress) }
-    val body = remember(nextBody, selected?.id) { TextFieldState(if (selected == null) nextBody else "") }
+    val localFields = remember(selected?.id) { ComposerFields(selected?.address.orEmpty()) }
+    val editor = fields ?: localFields
+    val address = editor.address
+    val body = editor.body
     Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 7.dp)) {
         if (selected == null) {
             Field(
                 address, "Recipient number",
                 Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                keyboardType = KeyboardType.Phone, singleLine = true,
+                keyboardType = KeyboardType.Phone, singleLine = true, enabled = !sending,
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Field(body, "Text message", Modifier.weight(1f).padding(start = 4.dp))
+            Field(body, "Text message", Modifier.weight(1f).padding(start = 4.dp), enabled = !sending)
             Box(
                 Modifier.size(48.dp).clip(CircleShape)
                     .background(colors.primary.copy(alpha = if (body.text.isNotBlank() && !sending) 1f else 0.3f))
@@ -71,11 +77,13 @@ internal fun Field(
     modifier: Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
     singleLine: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
     BasicTextField(
         state = state,
+        enabled = enabled,
         modifier = modifier.sizeIn(minHeight = 46.dp).semantics { contentDescription = hint },
         textStyle = style.copy(color = colors.onSurface),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
