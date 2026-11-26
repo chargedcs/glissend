@@ -89,11 +89,11 @@ class SmsRoleReceiver : BroadcastReceiver() {
     }
 }
 
-internal fun cancelIncomingNotification(context: Context, row: Long) {
-    context.getSystemService(NotificationManager::class.java).cancel(row.toString(), 1)
+internal fun cancelIncomingNotification(context: Context, row: Long, multimedia: Boolean = false) {
+    context.getSystemService(NotificationManager::class.java).cancel(row.toString(), if (multimedia) 2 else 1)
 }
 
-private fun notifyIncoming(context: Context, row: Long) {
+internal fun notifyIncoming(context: Context, row: Long, multimedia: Boolean = false) {
     if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
     val manager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(NotificationChannel(CONTACT_CHANNEL, "Incoming texts", NotificationManager.IMPORTANCE_DEFAULT))
@@ -101,9 +101,9 @@ private fun notifyIncoming(context: Context, row: Long) {
     val open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE)
     manager.notify(
         row.toString(),
-        1,
+        if (multimedia) 2 else 1,
         Notification.Builder(context, CONTACT_CHANNEL)
-            .setContentTitle("New text message")
+            .setContentTitle(if (multimedia) "New multimedia message" else "New text message")
             .setSmallIcon(R.drawable.ic_incoming_sms)
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_SECRET)
