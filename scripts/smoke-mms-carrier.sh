@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir=$(dirname "${BASH_SOURCE[0]}")
 source "$script_dir/emulator-sms-common.sh"
 mode=${2:-stock}
-[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss ]]
+[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject ]]
 
 [[ $(device "$primary" shell getprop ro.build.version.sdk) == 33 ]]
 [[ $(device "$primary" shell su 0 id -u) == 0 ]]
@@ -75,6 +75,43 @@ replace_mmsc "$original_mmsc" "$local_mmsc"
 [[ $(apn) == *"mmsc=$local_mmsc, mmsproxy=, mmsport="* ]]
 device "$primary" shell su 0 cmd phone cc set-value enabledMMS true >/dev/null
 [[ $(carrier_enabled) == *true* ]]
+
+if [[ $mode == --send || $mode == --send-reject ]]; then
+  device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
+  device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+  start "$primary"
+  if [[ $mode == --send ]]; then
+    device "$primary" shell am start -p "$app" -a android.intent.action.SENDTO \
+      -d "mmsto:$recipient_one,$recipient_two" --es sms_body "$marker"
+    wait_for_text "$primary" "$marker"
+    settlement='MMS · Sent'
+  else
+    tap_text "$primary" 'New message'
+    tap_text "$primary" 'Recipient number'
+    device "$primary" shell input text "$recipient_one"
+    tap_text "$primary" 'Add another recipient'
+    device "$primary" shell input text "$recipient_two"
+    tap_text "$primary" 'Text message'
+    device "$primary" shell input text "$marker"
+    settlement='MMS · Send failed'
+  fi
+  wait_for_text "$primary" 'Group MMS'
+  tap_text "$primary" 'Send group MMS'
+  wait_for_text "$primary" "$settlement"
+  start "$primary"
+  tap_text "$primary" "$marker"
+  wait_for_text "$primary" "$settlement"
+  if [[ $mode == --send ]]; then
+    sent=$(device "$primary" shell su 0 content query --uri content://mms/sent --projection m_id)
+    [[ $sent == *"m_id=$confirmation"* ]]
+    grep -Fq 'Accepted synthetic group MMS' "$server_log"
+    echo 'Verified Glissend submitted group MMS and persisted the correlated carrier confirmation.'
+  else
+    [[ $(grep -Fc 'Rejected synthetic group MMS' "$server_log") == 1 ]]
+    echo 'Verified the group composer and that a carrier rejection remains visible after restart.'
+  fi
+  exit 0
+fi
 
 device "$primary" shell am force-stop "$stock"
 device "$primary" shell am start -p "$stock" -a android.intent.action.SENDTO \

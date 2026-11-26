@@ -64,7 +64,7 @@ private fun rowUri(id: Long): Uri = ContentUris.withAppendedId(Mms.CONTENT_URI, 
 private fun payload(context: Context, id: Long, token: String, suffix: String = "pdu") =
     File(context.cacheDir, "mms-payloads/$id-$token.$suffix")
 
-private fun contentUri(context: Context, file: File): Uri =
+internal fun mmsPayloadUri(context: Context, file: File): Uri =
     FileProvider.getUriForFile(context, "${context.packageName}.mms-payloads", file)
 
 private fun completion(context: Context, action: String, id: Long, token: String): PendingIntent {
@@ -155,7 +155,7 @@ private fun beginDownload(context: Context, id: Long) {
         check(prefs.edit().putString(key, "$token|$now|$fingerprint").commit())
         downloadStatus(context, id, notice, 0)
         context.getSystemService(SmsManager::class.java).createForSubscriptionId(notice.subscription)
-            .downloadMultimediaMessage(context, notice.location, contentUri(context, file), null,
+            .downloadMultimediaMessage(context, notice.location, mmsPayloadUri(context, file), null,
                 completion(context, "download", id, token))
     } catch (_: Exception) {
         // The pending token remains valid if submission crossed the binder boundary.
@@ -219,7 +219,7 @@ private fun acknowledge(context: Context, id: Long, notice: Notice, token: Strin
             manager.carrierConfigValues.getBoolean(SmsManager.MMS_CONFIG_NOTIFY_WAP_MMSC_ENABLED)
         }.getOrDefault(false)
         manager.sendMultimediaMessage(
-            context, contentUri(context, file), notice.location.takeIf { notifyViaLocation }, null,
+            context, mmsPayloadUri(context, file), notice.location.takeIf { notifyViaLocation }, null,
             completion(context, "ack", id, token),
         )
     } catch (failure: Exception) {

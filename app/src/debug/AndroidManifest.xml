@@ -37,6 +37,7 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/mms_payloads" />
         </provider>
         <receiver android:name=".sms.MmsDownloadReceiver" android:exported="false" />
+        <receiver android:name=".sms.MmsSentReceiver" android:exported="false" />
         <receiver android:name=".sms.SentReceiver" android:exported="false" />
         <receiver android:name=".sms.SmsRoleReceiver" android:exported="false">
             <intent-filter>

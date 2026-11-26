@@ -22,7 +22,7 @@ private val imageTypes = setOf("image/jpeg", "image/png", "image/webp", "image/g
 internal class MmsHistory(private val provider: ContentResolver) {
     private val partUri = Uri.withAppendedPath(Mms.CONTENT_URI, "part")
 
-    private data class Row(val id: Long, val thread: Long, val time: Long, val box: Int, val unread: Boolean, val pending: Boolean, val retrieveStatus: Int) {
+    private data class Row(val id: Long, val thread: Long, val time: Long, val box: Int, val unread: Boolean, val pending: Boolean, val retrieveStatus: Int, val responseStatus: Int) {
         val outgoing get() = box != Mms.MESSAGE_BOX_INBOX
     }
 
@@ -65,6 +65,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
                     row.pending && row.retrieveStatus >= 192 -> "MMS · Download failed"
                     row.pending -> "MMS · Download pending"
                     row.box == Mms.MESSAGE_BOX_SENT -> "MMS · Sent"
+                    row.box == Mms.MESSAGE_BOX_OUTBOX && row.responseStatus >= 129 -> "MMS · Send failed"
                     row.box == Mms.MESSAGE_BOX_OUTBOX -> "MMS · Send unconfirmed"
                     else -> "MMS"
                 }
@@ -109,7 +110,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
         val seenThreads = mutableSetOf<Long>()
         provider.query(
             Mms.CONTENT_URI,
-            arrayOf(ID, Mms.THREAD_ID, Mms.DATE, Mms.MESSAGE_BOX, Mms.READ, Mms.MESSAGE_TYPE, Mms.RETRIEVE_STATUS),
+            arrayOf(ID, Mms.THREAD_ID, Mms.DATE, Mms.MESSAGE_BOX, Mms.READ, Mms.MESSAGE_TYPE, Mms.RETRIEVE_STATUS, Mms.RESPONSE_STATUS),
             if (thread == null) selection else "$selection AND ${Mms.THREAD_ID} = ?",
             thread?.let { arrayOf(it.toString()) },
             "${Mms.DATE} DESC, $ID DESC",
@@ -124,7 +125,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
                             Row(
                                 cursor.getLong(0), threadId, cursor.getLong(2) * 1000L, box,
                                 box == Mms.MESSAGE_BOX_INBOX && cursor.getInt(4) == 0,
-                                cursor.getInt(5) == NOTIFICATION, cursor.getInt(6),
+                                cursor.getInt(5) == NOTIFICATION, cursor.getInt(6), cursor.getInt(7),
                             ),
                         )
                     }

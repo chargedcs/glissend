@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,7 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
-internal class ComposerFields(address: String = "", body: String = "") {
+internal class ComposerFields(address: String = "", body: String = "", val forceMms: Boolean = false) {
     val address = TextFieldState(address)
     val body = TextFieldState(body)
 }
@@ -46,6 +47,15 @@ internal fun Composer(
     val editor = fields ?: localFields
     val address = editor.address
     val body = editor.body
+    val recipient = address.text.toString().trimEnd()
+    val group = ',' in recipient
+    val mms = group || editor.forceMms
+    val canSend = recipient.isNotBlank() && !recipient.endsWith(',') && body.text.isNotBlank() && !sending
+    val sendLabel = when {
+        group -> "Send group MMS"
+        editor.forceMms -> "Send MMS"
+        else -> "Send text message"
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 7.dp)) {
         if (selected == null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -55,6 +65,16 @@ internal fun Composer(
                     keyboardType = KeyboardType.Phone, singleLine = true, enabled = !sending,
                 )
                 if (pickRecipient != null) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .clickable(enabled = !sending && recipient.isNotBlank() && !recipient.endsWith(',')) {
+                                address.setTextAndPlaceCursorAtEnd("$recipient, ")
+                            }
+                            .semantics { contentDescription = "Add another recipient" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("+", color = colors.primary, style = MaterialTheme.typography.headlineSmall)
+                    }
                     Box(
                         Modifier.size(48.dp).clip(CircleShape)
                             .clickable(enabled = !sending, onClick = pickRecipient),
@@ -69,12 +89,20 @@ internal fun Composer(
             Field(body, "Text message", Modifier.weight(1f).padding(start = 4.dp), enabled = !sending)
             Box(
                 Modifier.size(48.dp).clip(CircleShape)
-                    .background(colors.primary.copy(alpha = if (body.text.isNotBlank() && !sending) 1f else 0.3f))
-                    .clickable(enabled = address.text.isNotBlank() && body.text.isNotBlank() && !sending) {
-                        onSend(address.text.toString(), body.text.toString())
+                    .background(colors.primary.copy(alpha = if (canSend) 1f else 0.3f))
+                    .clickable(enabled = canSend) {
+                        onSend(recipient, body.text.toString())
                     },
                 contentAlignment = Alignment.Center,
-            ) { Glyph(Symbol.Send, "Send text message", colors.onPrimary) }
+            ) { Glyph(Symbol.Send, sendLabel, colors.onPrimary) }
+        }
+        if (mms) {
+            Text(
+                if (group) "Group MMS" else "MMS",
+                Modifier.padding(start = 4.dp, bottom = 5.dp),
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
         if (error != null) {
             Text(error, Modifier.padding(start = 4.dp, bottom = 5.dp), color = colors.error, style = MaterialTheme.typography.bodyMedium)
