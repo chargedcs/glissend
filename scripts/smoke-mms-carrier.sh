@@ -23,12 +23,20 @@ expected_apn="_id=1, apn=epc.tmobile.com, mmsc=$original_mmsc, mmsproxy=, mmspor
 
 device "$primary" shell wm dismiss-keyguard
 mkdir -p work
-server_log=$(mktemp work/mms-carrier-XXXXXX.log)
+scratch=$(mktemp -d work/mms-carrier-XXXXXX)
+server_log=$scratch/carrier.log
+android_stub=${ANDROID_HOME:?Use the repository Nix development shell}/platforms/android-37.1/android.jar
+javac --release 17 -cp "$android_stub" -d "$scratch" "$script_dir/InjectMmsFixture.java"
+"$ANDROID_HOME/build-tools/36.0.0/d8" --min-api 33 --lib "$android_stub" \
+  --output "$scratch/inject.jar" "$scratch/InjectMmsFixture.class"
+injector=/data/local/tmp/glissend-${scratch##*/}.jar
 recipient_one=2025550188
 recipient_two=2025550187
 marker="GlissendCarrier$(date +%s)"
 confirmation="fixture-$marker"
-python3 "$script_dir/mms-test-server.py" "$confirmation" "$marker" "$recipient_one" "$recipient_two" > "$server_log" 2>&1 &
+inbound="inbound-${marker#GlissendCarrier}"
+inbound_text="Received$marker"
+python3 "$script_dir/mms-test-server.py" "$confirmation" "$inbound" "$inbound_text" "$marker" "$recipient_one" "$recipient_two" > "$server_log" 2>&1 &
 server_pid=$!
 local_mmsc=
 restore() {
@@ -42,6 +50,7 @@ restore() {
       status=1
     fi
   fi
+  device "$primary" shell rm -f "$injector" || status=1
   kill "$server_pid" 2>/dev/null || true
   wait "$server_pid" 2>/dev/null || true
   if (( status != 0 )); then printf 'Fixture log: %s\n' "$server_log" >&2; fi
@@ -73,10 +82,35 @@ tap_text "$primary" 'Send Message'
 for _ in {1..20}; do
   sent=$(device "$primary" shell su 0 content query --uri content://mms/sent --projection m_id)
   if [[ $sent == *"m_id=$confirmation"* ]] && grep -Fq 'Accepted synthetic group MMS' "$server_log"; then
-    echo 'Verified stock group MMS reached the local carrier fixture and Android persisted its confirmation in Sent.'
-    exit 0
+    break
   fi
   sleep 1
 done
-echo 'Expected the local MMS confirmation in the Android Sent provider.' >&2
+if [[ $sent != *"m_id=$confirmation"* ]] || ! grep -Fq 'Accepted synthetic group MMS' "$server_log"; then
+  echo 'Expected the local MMS confirmation in the Android Sent provider.' >&2
+  exit 1
+fi
+echo 'Verified stock group MMS reached the local carrier fixture and Android persisted its confirmation in Sent.'
+
+subscription=$(device "$primary" shell su 0 content query --uri content://mms/sent --projection m_id:sub_id |
+  sed -nE "s/^.*m_id=$confirmation, sub_id=([0-9]+)$/\1/p")
+[[ $subscription =~ ^[0-9]+$ ]]
+device "$primary" push "$scratch/inject.jar" "$injector"
+device "$primary" shell chmod 444 "$injector"
+notification=$(python3 "$script_dir/mms-test-server.py" --notification "$port" "$inbound")
+device "$primary" shell su 0 env "CLASSPATH=$injector" app_process /system/bin InjectMmsFixture "$notification" "$subscription"
+
+for _ in {1..25}; do
+  inbox=$(device "$primary" shell su 0 content query --uri content://mms/inbox --projection _id:m_id)
+  row=$(sed -nE "s/^.*_id=([0-9]+), m_id=$inbound$/\1/p" <<< "$inbox")
+  if [[ $row =~ ^[1-9][0-9]*$ ]] && grep -Fq 'Served synthetic incoming MMS' "$server_log"; then
+    parts=$(device "$primary" shell su 0 content query --uri "content://mms/$row/part" --projection text)
+    if [[ $parts == *"text=$inbound_text"* ]]; then
+      echo 'Verified stock WAP notification, loopback MMS download, and stored incoming text.'
+      exit 0
+    fi
+  fi
+  sleep 1
+done
+echo 'Expected the downloaded synthetic text in the Android Inbox provider.' >&2
 exit 1

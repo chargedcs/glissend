@@ -52,7 +52,18 @@ device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
 device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 start "$primary"
 wait_for_text "$primary" "$marker"
-wait_for_text "$primary" 'Unread'
+window "$primary" | python3 -c '
+import sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.stdin)
+for row in root.iter("node"):
+    if row.get("clickable") != "true":
+        continue
+    if any(node.get("text") == sys.argv[1] for node in row.iter("node")):
+        if any(node.get("content-desc") == "Unread" for node in row.iter("node")):
+            break
+else:
+    raise SystemExit("The group with the older incoming MMS must be marked unread")
+' "$marker"
 
 tap_text "$primary" Search
 tap_text "$primary" 'Search conversations'
