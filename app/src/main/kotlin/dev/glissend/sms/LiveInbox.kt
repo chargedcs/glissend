@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import dev.glissend.BuildConfig
 import dev.glissend.ui.ComposerFields
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
@@ -212,6 +213,9 @@ internal fun LiveInbox(
         searchField = searchField,
         loadOlderConversations = if (conversations.hasOlder) { { conversationLimit += 60 } } else null,
         loadOlderMessages = if (messages.hasOlder) { { threadLimit += 100 } } else null,
+        downloadMms = if (BuildConfig.DEBUG) { id ->
+            context.sendBroadcast(Intent().setClassName(context, "dev.glissend.sms.MmsDownloadReceiver").putExtra("row", id))
+        } else null,
         selected = selected,
         composing = composing,
         sending = sending,

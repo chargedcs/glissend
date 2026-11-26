@@ -81,6 +81,7 @@ internal data class TextMessage(
     val status: String? = null,
     val unread: Boolean = false,
     val mms: Boolean = false,
+    val downloadable: Boolean = false,
 )
 
 @Composable
@@ -100,6 +101,7 @@ internal fun Inbox(
     searchField: TextFieldState? = null,
     loadOlderConversations: (() -> Unit)? = null,
     loadOlderMessages: (() -> Unit)? = null,
+    downloadMms: ((Long) -> Unit)? = null,
 ) {
     var searching by remember { mutableStateOf(false) }
     val localSearch = remember { TextFieldState() }
@@ -132,6 +134,7 @@ internal fun Inbox(
                         Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
                         topInset + 163.dp,
                         loadOlderMessages,
+                        downloadMms,
                     )
                 } else {
                     val filtered = remember(conversations, query) {
@@ -372,6 +375,7 @@ private fun Thread(
     modifier: Modifier,
     headerHeight: androidx.compose.ui.unit.Dp,
     loadOlderMessages: (() -> Unit)?,
+    downloadMms: ((Long) -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -398,6 +402,9 @@ private fun Thread(
                             color = if (message.outgoing) colors.onPrimary else colors.onSurface,
                             style = type.bodyLarge,
                         )
+                    }
+                    if (message.downloadable && downloadMms != null) {
+                        TextButton(onClick = { downloadMms(message.id) }) { Text("Download MMS") }
                     }
                     Text(
                         message.status?.let { "${timeLabel(message.time)} · $it" } ?: timeLabel(message.time),

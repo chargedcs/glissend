@@ -21,7 +21,7 @@ private const val SMIL = "application/smil"
 internal class MmsHistory(private val provider: ContentResolver) {
     private val partUri = Uri.withAppendedPath(Mms.CONTENT_URI, "part")
 
-    private data class Row(val id: Long, val thread: Long, val time: Long, val box: Int, val unread: Boolean, val pending: Boolean) {
+    private data class Row(val id: Long, val thread: Long, val time: Long, val box: Int, val unread: Boolean, val pending: Boolean, val retrieveStatus: Int) {
         val outgoing get() = box != Mms.MESSAGE_BOX_INBOX
     }
 
@@ -55,12 +55,14 @@ internal class MmsHistory(private val provider: ContentResolver) {
             entries.take(limit).map { entry ->
                 val row = entry.row
                 val status = when {
+                    row.pending && row.retrieveStatus >= 224 -> "MMS · Download unavailable"
+                    row.pending && row.retrieveStatus >= 192 -> "MMS · Download failed"
                     row.pending -> "MMS · Download pending"
                     row.box == Mms.MESSAGE_BOX_SENT -> "MMS · Sent"
                     row.box == Mms.MESSAGE_BOX_OUTBOX -> "MMS · Send unconfirmed"
                     else -> "MMS"
                 }
-                TextMessage(row.id, entry.body, row.time, row.outgoing, status, row.unread, mms = true)
+                TextMessage(row.id, entry.body, row.time, row.outgoing, status, row.unread, mms = true, downloadable = row.pending && row.retrieveStatus < 224)
             },
             entries.size > limit,
         )
@@ -98,7 +100,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
         val seenThreads = mutableSetOf<Long>()
         provider.query(
             Mms.CONTENT_URI,
-            arrayOf(ID, Mms.THREAD_ID, Mms.DATE, Mms.MESSAGE_BOX, Mms.READ, Mms.MESSAGE_TYPE),
+            arrayOf(ID, Mms.THREAD_ID, Mms.DATE, Mms.MESSAGE_BOX, Mms.READ, Mms.MESSAGE_TYPE, Mms.RETRIEVE_STATUS),
             if (thread == null) selection else "$selection AND ${Mms.THREAD_ID} = ?",
             thread?.let { arrayOf(it.toString()) },
             "${Mms.DATE} DESC, $ID DESC",
@@ -113,7 +115,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
                             Row(
                                 cursor.getLong(0), threadId, cursor.getLong(2) * 1000L, box,
                                 box == Mms.MESSAGE_BOX_INBOX && cursor.getInt(4) == 0,
-                                cursor.getInt(5) == NOTIFICATION,
+                                cursor.getInt(5) == NOTIFICATION, cursor.getInt(6),
                             ),
                         )
                     }
@@ -133,11 +135,13 @@ internal class MmsHistory(private val provider: ContentResolver) {
     private fun parts(rows: List<Row>): List<Entry> {
         val text = mutableMapOf<Long, MutableList<String>>()
         val attachments = mutableMapOf<Long, Int>()
+        val finished = rows.filterNot(Row::pending)
+        if (finished.isEmpty()) return rows.map { Entry(it, "", 0) }
         provider.query(
             partUri,
             arrayOf(Mms.Part.MSG_ID, Mms.Part.CONTENT_TYPE, Mms.Part.TEXT),
-            "${Mms.Part.MSG_ID} IN (${rows.joinToString(",") { "?" }})",
-            rows.map { it.id.toString() }.toTypedArray(),
+            "${Mms.Part.MSG_ID} IN (${finished.joinToString(",") { "?" }})",
+            finished.map { it.id.toString() }.toTypedArray(),
             "${Mms.Part.SEQ}, $ID",
         )?.use { parts ->
             while (parts.moveToNext()) {
