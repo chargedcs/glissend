@@ -120,6 +120,25 @@ internal fun LiveInbox(
     var permissionRow by rememberSaveable { mutableStateOf<Long?>(null) }
     var explainPhoneNumber by rememberSaveable { mutableStateOf(false) }
     val mmsChoices = remember(context) { context.getSharedPreferences("mms_choices", Context.MODE_PRIVATE) }
+    val contactChoices = remember(context) { context.getSharedPreferences("contact_names", Context.MODE_PRIVATE) }
+    var showContactNames by remember { mutableStateOf(contactChoices.getBoolean("show", false)) }
+    var contactNamesDialog by rememberSaveable { mutableStateOf(false) }
+    var contactsDenied by remember { mutableStateOf(false) }
+    val canReadContacts = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+    fun setContactNames(show: Boolean) {
+        contactChoices.edit().putBoolean("show", show).apply()
+        showContactNames = show
+        contactNamesDialog = false
+        contactsDenied = false
+    }
+    val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) setContactNames(true)
+        else contactsDenied = true
+    }
+    val contactNames = rememberContactNames(showContactNames && canReadContacts, context.contentResolver)
+    LaunchedEffect(foreground, canReadContacts) {
+        if (foreground && !canReadContacts && showContactNames) setContactNames(false)
+    }
     fun startDownload(id: Long) {
         downloadingRow = id
         context.sendBroadcast(Intent().setClassName(context, "dev.glissend.sms.MmsDownloadReceiver").putExtra("row", id))
@@ -357,6 +376,11 @@ internal fun LiveInbox(
         selected = selected,
         composing = composing,
         sending = sending,
+        contactNames = contactNames.takeIf { foreground },
+        onContactNames = {
+            contactsDenied = false
+            contactNamesDialog = true
+        },
         onDeleteConversation = if (selected != null && !sending) {
             {
                 deleteTarget = selected?.let { DeleteSelection(it) }
@@ -450,6 +474,30 @@ internal fun LiveInbox(
             }
         },
     )
+    if (contactNamesDialog) {
+        val namesVisible = showContactNames && canReadContacts
+        AlertDialog(
+            onDismissRequest = { contactNamesDialog = false },
+            title = { Text("Contact names") },
+            text = {
+                Text(
+                    when {
+                        contactsDenied -> "Allow Contacts in Android settings to show names."
+                        namesVisible -> "Glissend looks up names on this device. Hide them to show phone numbers again."
+                        else -> "Glissend can look up names for conversations on this device."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (namesVisible) setContactNames(false)
+                    else if (canReadContacts) setContactNames(true)
+                    else contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                }) { Text(if (namesVisible) "Hide contact names" else "Show contact names") }
+            },
+            dismissButton = { TextButton(onClick = { contactNamesDialog = false }) { Text("Cancel") } },
+        )
+    }
     deleteTarget?.let { selection ->
         val target = selection.conversation
         val message = selection.message

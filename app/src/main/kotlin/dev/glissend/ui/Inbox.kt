@@ -69,6 +69,7 @@ import dev.chrisbanes.haze.HazeSourceRetention
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import dev.glissend.sms.MmsGroupOptions
+import dev.glissend.sms.ContactNames
 
 internal data class Conversation(
     val id: Long,
@@ -117,6 +118,8 @@ internal fun Inbox(
     chooseGroupNumber: ((Long, MmsGroupOptions) -> Unit)? = null,
     onDeleteConversation: (() -> Unit)? = null,
     onDeleteMessage: ((TextMessage) -> Unit)? = null,
+    contactNames: ContactNames? = null,
+    onContactNames: (() -> Unit)? = null,
 ) {
     var searching by remember { mutableStateOf(false) }
     val localSearch = remember { TextFieldState() }
@@ -194,7 +197,7 @@ internal fun Inbox(
                             )
                         }
                         items(filtered, key = { it.id }) { conversation ->
-                            ConversationRow(conversation) { onSelect(conversation) }
+                            ConversationRow(conversation, conversation.displayTitle(contactNames)) { onSelect(conversation) }
                             Spacer(Modifier.height(5.dp))
                         }
                         if (loadOlderConversations != null) item {
@@ -231,19 +234,36 @@ internal fun Inbox(
                         }
                     }
                     if (threadOpen) {
-                        Text(
-                            selected?.title ?: "New message",
-                            color = colors.onBackground,
-                            style = type.headlineSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).semantics { heading() },
-                        )
+                        val displayTitle = selected?.displayTitle(contactNames) ?: "New message"
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                displayTitle,
+                                color = colors.onBackground,
+                                style = type.headlineSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            if (selected != null && selected.title != displayTitle && ',' !in selected.title) {
+                                Text(
+                                    selected.title,
+                                    color = colors.onSurfaceVariant,
+                                    style = type.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                         if (onDeleteConversation != null) {
                             Spacer(Modifier.width(9.dp))
                             GlassSurface(input, Modifier.size(49.dp), onClick = onDeleteConversation) {
                                 Glyph(Symbol.Delete, "Delete conversation")
                             }
+                        }
+                    } else if (onContactNames != null) {
+                        Spacer(Modifier.weight(1f))
+                        GlassSurface(input, Modifier.size(49.dp), onClick = onContactNames) {
+                            Glyph(Symbol.Contact, "Contact names")
                         }
                     }
                 }
@@ -348,7 +368,7 @@ private fun Atmosphere(modifier: Modifier) {
 }
 
 @Composable
-private fun ConversationRow(conversation: Conversation, onClick: () -> Unit) {
+private fun ConversationRow(conversation: Conversation, title: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val avatarKey = conversation.address.ifEmpty { conversation.title }
@@ -364,8 +384,8 @@ private fun ConversationRow(conversation: Conversation, onClick: () -> Unit) {
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val initials = remember(conversation.title) {
-            conversation.title.split(' ').filter { it.isNotBlank() }.take(2)
+        val initials = remember(title) {
+            title.split(' ').filter { it.isNotBlank() }.take(2)
                 .joinToString("") { it.take(1).uppercase() }
         }
         Box(
@@ -379,7 +399,7 @@ private fun ConversationRow(conversation: Conversation, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(conversation.title, color = colors.onBackground, style = type.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = colors.onBackground, style = type.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(conversation.preview, color = colors.onSurfaceVariant, style = type.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
@@ -390,6 +410,15 @@ private fun ConversationRow(conversation: Conversation, onClick: () -> Unit) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(colors.primary).semantics { contentDescription = "Unread" })
             }
         }
+    }
+}
+
+@Composable
+private fun Conversation.displayTitle(names: ContactNames?): String {
+    if (names == null) return title
+    return key(names, address, unavailableReplyAddress) {
+        val label by produceState("") { value = names.title(this@displayTitle) }
+        label.ifEmpty { title }
     }
 }
 
