@@ -4,7 +4,10 @@ set -euo pipefail
 script_dir=$(dirname "${BASH_SOURCE[0]}")
 source "$script_dir/emulator-sms-common.sh"
 mode=${2:-stock}
-[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject || $mode == --send-photo || $mode == --send-photo-only || $mode == --reply || $mode == --incoming-group || $mode == --incoming-group-download-only || $mode == --incoming-direct ]]
+case $mode in
+  stock|--notice|--download|--role-loss|--send|--send-reject|--send-photo|--send-photo-only|--reply|--incoming-group|--incoming-group-download-only|--incoming-group-manual|--incoming-group-conflict|--incoming-direct) ;;
+  *) exit 2 ;;
+esac
 
 [[ $(device "$primary" shell getprop ro.build.version.sdk) == 33 ]]
 [[ $(device "$primary" shell su 0 id -u) == 0 ]]
@@ -319,7 +322,7 @@ SQL
   if [[ $mode == --incoming-group* ]]; then wait_for_text "$primary" 'Enable group MMS replies?'; fi
   ui=$(window "$primary")
   if [[ $ui == *'Enable group MMS replies?'* ]]; then
-    if [[ $mode == --incoming-group ]]; then
+    if [[ $mode == --incoming-group || $mode == --incoming-group-conflict ]]; then
       tap_text "$primary" 'Enable group replies'
       allow=com.android.permissioncontroller:id/permission_allow_button
       wait_for_text "$primary" "$allow"
@@ -351,7 +354,23 @@ SQL
     tap_text "$primary" 'Multimedia message available'
     tap_text "$primary" 'Download MMS'
   fi
-  if [[ $mode == --incoming-group || $mode == --incoming-direct ]]; then
+  if [[ $mode == --incoming-group-manual ]]; then
+    wait_for_text "$primary" "$inbound_text"
+    start "$primary"
+    tap_text "$primary" 2025550177
+    wait_for_text "$primary" "$inbound_text"
+    tap_text "$primary" 'Set up group replies'
+    wait_for_text "$primary" 'Which number is yours?'
+    tap_text "$primary" Cancel
+    ui=$(window "$primary")
+    [[ $ui != *'Send group MMS'* && $ui != *'Send MMS'* && $ui != *'Send text message'* ]]
+    tap_text "$primary" 'Set up group replies'
+    tap_text "$primary" '+15551234567'
+    wait_for_text "$primary" '2025550177, 2025550187, 2025550188'
+    tap_text "$primary" 'Open group'
+    device "$primary" shell dumpsys package "$app" | grep -F 'android.permission.READ_PHONE_NUMBERS: granted=false'
+  fi
+  if [[ $mode == --incoming-group || $mode == --incoming-group-manual || $mode == --incoming-direct ]]; then
     for _ in {1..15}; do
       if grep -Fq 'Accepted MMS retrieval acknowledgement' "$server_log"; then break; fi
       sleep 1
@@ -386,12 +405,17 @@ SQL
     else
       echo 'Verified the incoming group and exact reply recipients, with the receiving SIM excluded.'
     fi
-  elif [[ $mode == --incoming-group-download-only ]]; then
+  elif [[ $mode == --incoming-group-download-only || $mode == --incoming-group-conflict ]]; then
     wait_for_text "$primary" "$inbound_text"
     ui=$(window "$primary")
     [[ $ui != *'Send group MMS'* && $ui != *'Send MMS'* && $ui != *'Send text message'* ]]
-    device "$primary" shell dumpsys package "$app" | grep -F 'android.permission.READ_PHONE_NUMBERS: granted=false'
-    echo 'Verified an incoming group downloads in the sender thread when SIM-number access is declined.'
+    if [[ $mode == --incoming-group-conflict ]]; then
+      [[ $ui != *'Set up group replies'* ]]
+      echo 'Verified a conflicting sender leaves the download readable with no routable group.'
+    else
+      device "$primary" shell dumpsys package "$app" | grep -F 'android.permission.READ_PHONE_NUMBERS: granted=false'
+      echo 'Verified an incoming group downloads in the sender thread when SIM-number access is declined.'
+    fi
   else
     wait_for_text "$primary" "$inbound_text"
     wait_for_text "$primary" '1 attachment'
@@ -426,9 +450,14 @@ SQL
 SELECT type, address FROM addr WHERE msg_id = $row ORDER BY type, address;
 SQL
           )
-          sender=2025550193
-          if [[ $mode == --incoming-group-download-only ]]; then sender=2025550179; fi
-          [[ $addresses == "$(printf '130|2025550187\n137|%s\n151|+15551234567\n151|2025550188' "$sender")" ]]
+          if [[ $mode == --incoming-group-conflict ]]; then
+            [[ $addresses == '137|2025550176' ]]
+          else
+            sender=2025550193
+            if [[ $mode == --incoming-group-download-only ]]; then sender=2025550179; fi
+            if [[ $mode == --incoming-group-manual ]]; then sender=2025550177; fi
+            [[ $addresses == "$(printf '130|2025550187\n137|%s\n151|+15551234567\n151|2025550188' "$sender")" ]]
+          fi
         fi
         if [[ $mode == --role-loss ]]; then
           [[ $(grep -Fc 'GET /retrieve/' "$server_log") == 1 ]]

@@ -13,10 +13,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Telephony.Mms
 import android.provider.Telephony.Threads
-import android.telephony.PhoneNumberUtils
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
-import android.telephony.TelephonyManager
 import android.util.Base64
 import androidx.core.content.FileProvider
 import dev.glissend.mms.codec.pdu.AcknowledgeInd
@@ -252,6 +250,13 @@ private fun storeRecipients(
     val sender = provider.query(
         addressUri, arrayOf(Mms.Addr.ADDRESS), "${Mms.Addr.TYPE} = ?", arrayOf(PduHeaders.FROM.toString()), null,
     )?.use { if (it.moveToFirst()) it.getString(0) else null }
+    val country = context.mmsCountry(subscription)
+    val retrievedSender = response.from?.string?.trim()?.takeUnless {
+        it.isBlank() || it == "insert-address-token"
+    }
+    provider.delete(addressUri, RECIPIENT_TYPES, null)
+    // Conflicting senders leave the downloaded content readable without routable headers.
+    if (sender == null || (retrievedSender != null && !sameMmsNumber(sender, retrievedSender, country))) return null
     val recipients = buildSet {
         for ((type, values) in listOf(PduHeaders.TO to response.to, PduHeaders.CC to response.cc)) {
             for (value in values.orEmpty()) {
@@ -260,13 +265,6 @@ private fun storeRecipients(
             }
         }
     }
-    val thread = sender?.let {
-        val retrievedSender = response.from?.string?.trim()?.takeUnless { address ->
-            address.isBlank() || address == "insert-address-token"
-        }
-        groupThread(context, subscription, it, retrievedSender, recipients.map { entry -> entry.second })
-    }
-    provider.delete(addressUri, RECIPIENT_TYPES, null)
     for ((type, address) in recipients) {
         checkNotNull(provider.insert(addressUri, ContentValues().apply {
             put(Mms.Addr.TYPE, type)
@@ -274,7 +272,7 @@ private fun storeRecipients(
             put(Mms.Addr.CHARSET, 106)
         }))
     }
-    return thread
+    return groupThread(context, subscription, sender, recipients.map { it.second }.toSet(), country)
 }
 
 @SuppressLint("MissingPermission")
@@ -282,26 +280,16 @@ private fun groupThread(
     context: Context,
     subscription: Int,
     sender: String,
-    retrievedSender: String?,
-    recipients: List<String>,
+    recipients: Set<String>,
+    country: String,
 ): Long? {
     if (recipients.size < 2 ||
         context.checkSelfPermission(Manifest.permission.READ_PHONE_NUMBERS) != PackageManager.PERMISSION_GRANTED
     ) return null
     val self = runCatching { context.getSystemService(SubscriptionManager::class.java).getPhoneNumber(subscription) }
         .getOrNull()?.takeIf(String::isNotBlank) ?: return null
-    val country = context.getSystemService(TelephonyManager::class.java)
-        .createForSubscriptionId(subscription).simCountryIso.uppercase()
-    fun sameNumber(first: String, second: String): Boolean =
-        first == second || PhoneNumberUtils.areSamePhoneNumber(first, second, country)
-
-    if (retrievedSender != null && !sameNumber(sender, retrievedSender)) return null
-    if (recipients.none { sameNumber(it, self) } || sameNumber(sender, self)) return null
-    val members = mutableListOf(sender)
-    for (recipient in recipients) {
-        if (!sameNumber(recipient, self) && members.none { sameNumber(it, recipient) }) members.add(recipient)
-    }
-    return if (members.size > 1) Threads.getOrCreateThreadId(context, members.toSet()) else null
+    val members = MmsGroupAddresses(sender, recipients).members(self, country)
+    return if (members.size > 1) Threads.getOrCreateThreadId(context, members) else null
 }
 
 private fun storeDownload(context: Context, id: Long, notice: Notice, response: RetrieveConf): Boolean {

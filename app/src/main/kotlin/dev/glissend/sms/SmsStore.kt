@@ -141,6 +141,12 @@ internal class SmsStore(private val context: Context) {
     fun mmsConversationAfterDownload(id: Long): Conversation? =
         if (context.isDefaultSms()) mms.conversationAfterDownload(id) else null
 
+    fun mmsGroupChoices(id: Long, thread: Long): MmsGroupOptions? =
+        if (context.isDefaultSms()) mms.unresolvedGroup(context, id, thread) else null
+
+    fun resolveMmsGroup(id: Long, thread: Long, options: MmsGroupOptions, self: String): Conversation? =
+        if (context.isDefaultSms()) mms.resolveGroup(context, id, thread, options, self) else null
+
     fun markMmsRead(threadId: Long, rows: List<Long>) {
         if (context.isDefaultSms()) rows.chunked(200).forEach { mms.markRead(threadId, it) }
     }

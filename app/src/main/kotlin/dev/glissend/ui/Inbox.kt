@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeSourceRetention
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import dev.glissend.sms.MmsGroupOptions
 
 internal data class Conversation(
     val id: Long,
@@ -71,7 +73,7 @@ internal data class Conversation(
     val preview: String,
     val time: Long,
     val unread: Boolean = false,
-    val directMmsSubscription: Int? = null,
+    val mmsReplySubscription: Int? = null,
 )
 
 internal data class TextMessage(
@@ -105,6 +107,8 @@ internal fun Inbox(
     loadOlderConversations: (() -> Unit)? = null,
     loadOlderMessages: (() -> Unit)? = null,
     downloadMms: ((Long) -> Unit)? = null,
+    groupChoices: (suspend (Long) -> MmsGroupOptions?)? = null,
+    chooseGroupNumber: ((Long, MmsGroupOptions) -> Unit)? = null,
 ) {
     var searching by remember { mutableStateOf(false) }
     val localSearch = remember { TextFieldState() }
@@ -138,6 +142,8 @@ internal fun Inbox(
                         topInset + 163.dp,
                         loadOlderMessages,
                         downloadMms,
+                        groupChoices,
+                        chooseGroupNumber,
                     )
                 } else {
                     val filtered = remember(conversations, query) {
@@ -379,6 +385,8 @@ private fun Thread(
     headerHeight: androidx.compose.ui.unit.Dp,
     loadOlderMessages: (() -> Unit)?,
     downloadMms: ((Long) -> Unit)?,
+    groupChoices: (suspend (Long) -> MmsGroupOptions?)?,
+    chooseGroupNumber: ((Long, MmsGroupOptions) -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -409,6 +417,16 @@ private fun Thread(
                     if (message.imageParts.isNotEmpty()) MmsImages(message.imageParts)
                     if (message.downloadable && downloadMms != null) {
                         TextButton(onClick = { downloadMms(message.id) }) { Text("Download MMS") }
+                    }
+                    if (message.mms && !message.downloadable && !message.outgoing &&
+                        groupChoices != null && chooseGroupNumber != null
+                    ) {
+                        val choices by produceState<MmsGroupOptions?>(null, message.id, groupChoices) {
+                            value = groupChoices(message.id)
+                        }
+                        choices?.let { options ->
+                            TextButton(onClick = { chooseGroupNumber(message.id, options) }) { Text("Set up group replies") }
+                        }
                     }
                     Text(
                         message.status?.let { "${timeLabel(message.time)} · $it" } ?: timeLabel(message.time),

@@ -62,17 +62,8 @@ internal object MmsSend {
         }.distinct()
         require(numbers.size == recipients.size) { "Remove the duplicate recipient." }
 
-        val receivedOn = if (replyThread != null && numbers.size > 1) {
-            context.contentResolver.query(
-                Mms.Inbox.CONTENT_URI,
-                arrayOf(Mms.SUBSCRIPTION_ID),
-                "${Mms.THREAD_ID} = ? AND ${Mms.MESSAGE_TYPE} = ? AND ${Mms.SUBSCRIPTION_ID} >= 0",
-                arrayOf(replyThread.toString(), PduHeaders.MESSAGE_TYPE_RETRIEVE_CONF.toString()),
-                "${Mms.DATE} DESC, ${Mms._ID} DESC",
-            )?.use { if (it.moveToFirst()) it.getInt(0) else null }
-        } else null
         val subscription = replySubscription?.takeIf(SubscriptionManager::isValidSubscriptionId)
-            ?: receivedOn ?: SubscriptionManager.getDefaultSmsSubscriptionId()
+            ?: SubscriptionManager.getDefaultSmsSubscriptionId()
         check(SubscriptionManager.isValidSubscriptionId(subscription)) { "Choose a default SMS SIM in Android Settings." }
         val manager = context.getSystemService(SmsManager::class.java).createForSubscriptionId(subscription)
         val carrierLimit = runCatching {
