@@ -267,16 +267,19 @@ internal fun LiveInbox(
                     messages = history
                     val download = downloadingRow
                     val current = history.items.firstOrNull { it.mms && it.id == download }
-                    if (download != null && current != null && !current.downloadable) downloadingRow = null
-                    if (!sending && download != null && current == null) {
-                        val group = withContext(Dispatchers.IO) { store.mmsConversationAfterDownload(download, thread) }
-                        if (group != null && selected?.id == thread && downloadingRow == download && !sending) {
+                    if (!sending && download != null && current?.downloadable != true) {
+                        val conversation = withContext(Dispatchers.IO) { store.mmsConversationAfterDownload(download) }
+                        if (selected?.id != thread || downloadingRow != download || sending) return@collectLatest
+                        if (current != null || conversation != null) downloadingRow = null
+                        if (conversation?.id == thread && conversation.directMmsSubscription != null) {
+                            if (selected?.address.isNullOrEmpty()) openConversation(conversation)
+                        } else if (conversation != null && conversation.id != thread) {
                             val fields = editor
                             val key = draftKey
                             if (fields == null || key == null ||
                                 drafts.save(key, fields.address.text.toString(), fields.body.text.toString(), fields.photo)
                             ) {
-                                openConversation(group)
+                                openConversation(conversation)
                             } else {
                                 downloadingRow = null
                                 error = "Could not save the current draft. Open the group from Messages."
@@ -368,15 +371,17 @@ internal fun LiveInbox(
                 scope.launch {
                     try {
                         val photo = editor?.photo
-                        val useMms = editor?.forceMms == true || ',' in address || photo != null
+                        val replySubscription = selected?.directMmsSubscription
+                        val useMms = replySubscription != null || editor?.forceMms == true || ',' in address || photo != null
                         val sent = withContext(Dispatchers.IO) {
-                            if (useMms) MmsSend.send(context, address, body, photo, replyThread) else store.send(address, body, replyThread)
+                            if (useMms) MmsSend.send(context, address, body, photo, replyThread, replySubscription)
+                            else store.send(address, body, replyThread)
                         }
                         if (sendingDraft != null) drafts.clear(sendingDraft)
                         draftKey = sent.replyDraftKey()
                         editor = draftKey?.let { drafts.open(it, sent.address) }
                         if (sent.id != selected?.id) messages = SmsPage()
-                        selected = sent
+                        selected = sent.copy(directMmsSubscription = replySubscription)
                         composing = false
                     } catch (failure: IllegalArgumentException) {
                         error = failure.message ?: "Check the recipient and try again."

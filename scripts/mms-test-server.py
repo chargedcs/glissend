@@ -12,9 +12,9 @@ from time import monotonic, sleep, time
 
 
 SENDER = "2025550193"
-PHONE = SENDER.encode("ascii") + b"/TYPE=PLMN\0"
+DIRECT_SENDER = "2025550178"
+DOWNLOAD_ONLY_SENDER = "2025550179"
 GROUP_MEMBERS = (b"+15551234567", b"2025550188", b"2025550187")
-ORIGINATOR = b"\x89" + bytes([len(PHONE) + 1]) + b"\x80" + PHONE
 MIME = "application/vnd.wap.mms-message"
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPw3rrsPwAFmwKmc2u4jQAAAABJRU5ErkJggg==")
 
@@ -28,10 +28,23 @@ def semi_octets(digits):
     return bytes.fromhex("".join(second + first for first, second in zip(digits[::2], digits[1::2])))
 
 
-def notification(port, transaction):
+def originator(sender):
+    phone = sender.encode("ascii") + b"/TYPE=PLMN\0"
+    return b"\x89" + bytes([len(phone) + 1]) + b"\x80" + phone
+
+
+def sender_for(mode):
+    if mode == "--incoming-direct":
+        return DIRECT_SENDER
+    if mode == "--incoming-group-download-only":
+        return DOWNLOAD_ONLY_SENDER
+    return SENDER
+
+
+def notification(port, transaction, sender):
     location = f"http://10.0.2.2:{port}/retrieve/{transaction.decode('ascii')}".encode("ascii")
     mms = (
-        b"\x8c\x82\x98" + transaction + b"\0\x8d\x92" + ORIGINATOR
+        b"\x8c\x82\x98" + transaction + b"\0\x8d\x92" + originator(sender)
         + b"\x8a\x80\x8e" + long_integer(1024)
         + b"\x88\x04\x81" + long_integer(3600)
         + b"\x83" + location + b"\0"
@@ -41,7 +54,7 @@ def notification(port, transaction):
     timestamp = semi_octets(datetime.now(timezone.utc).strftime("%y%m%d%H%M%S")) + b"\x00"
     assert len(wap) <= 140
     return (
-        b"\x00\x40" + bytes([len(SENDER)]) + b"\x81" + semi_octets(SENDER)
+        b"\x00\x40" + bytes([len(sender)]) + b"\x81" + semi_octets(sender)
         + b"\x00\x15" + timestamp + bytes([len(wap)]) + wap
     )
 
@@ -82,9 +95,11 @@ class Mmsc(BaseHTTPRequestHandler):
         if sys.argv[1].startswith("--incoming-group"):
             for field, number in zip((b"\x97", b"\x97", b"\x82"), GROUP_MEMBERS):
                 recipients += field + number + b"/TYPE=PLMN\0"
+        if sys.argv[1] == "--incoming-direct":
+            recipients = b"\x97" + GROUP_MEMBERS[0] + b"/TYPE=PLMN\0"
         retrieve = (
             b"\x8c\x84\x98" + inbound_id + b"-ack\0\x8d\x92\x85"
-            + long_integer(int(time())) + ORIGINATOR + recipients
+            + long_integer(int(time())) + originator(sender_for(sys.argv[1])) + recipients
             + b"\x8b" + inbound_id + b"\0\x99\x80\x84\xa3"
             + bytes([2 if include_image else 1]) + parts
         )
@@ -118,7 +133,8 @@ class Mmsc(BaseHTTPRequestHandler):
             self.reply(b"")
             print("Accepted MMS retrieval acknowledgement", flush=True)
             return
-        if not payload.startswith(b"\x8c\x80\x98") or any(marker not in payload for marker in expected):
+        direct_reply = sys.argv[1] == "--incoming-direct" and b"Reply" + expected[0] in payload
+        if not payload.startswith(b"\x8c\x80\x98") or (not direct_reply and any(marker not in payload for marker in expected)):
             self.send_error(400)
             return
 
@@ -136,11 +152,13 @@ class Mmsc(BaseHTTPRequestHandler):
             return
 
         message_id = outbound_id
-        if sys.argv[1] in ("--reply", "--incoming-group") and b"Reply" + expected[0] in payload:
+        if sys.argv[1] in ("--reply", "--incoming-group", "--incoming-direct") and b"Reply" + expected[0] in payload:
             recipients = re.findall(rb"([+0-9]+)/TYPE=PLMN\0", payload)
             reply_recipients = expected[1:]
             if sys.argv[1] == "--incoming-group":
                 reply_recipients = [*reply_recipients, SENDER.encode("ascii")]
+            elif direct_reply:
+                reply_recipients = [DIRECT_SENDER.encode("ascii")]
             if sorted(recipients) != sorted(reply_recipients):
                 self.send_error(400)
                 return
@@ -152,12 +170,12 @@ class Mmsc(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if sys.argv[1] == "--notification":
-        print(notification(int(sys.argv[2]), sys.argv[3].encode("ascii")).hex())
+        print(notification(int(sys.argv[2]), sys.argv[3].encode("ascii"), sender_for(next(iter(sys.argv[4:]), ""))).hex())
     elif sys.argv[1] == "--fixture-image":
         sys.stdout.buffer.write(PIXEL)
     else:
         reject_first_download = sys.argv[1] == "--download"
-        include_image = sys.argv[1] in ("--download", "--role-loss") or sys.argv[1].startswith("--incoming-group")
+        include_image = sys.argv[1] in ("--download", "--role-loss", "--incoming-direct") or sys.argv[1].startswith("--incoming-group")
         outbound_id, inbound_id, inbound_text, *expected = [item.encode("ascii") for item in sys.argv[2:]]
         with HTTPServer(("127.0.0.1", 0), Mmsc) as server:
             print(server.server_port, flush=True)

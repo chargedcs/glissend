@@ -47,7 +47,7 @@ class MmsSentReceiver : BroadcastReceiver() {
 }
 
 internal object MmsSend {
-    fun send(context: Context, address: String, text: String, photo: Uri?, replyThread: Long?): Conversation {
+    fun send(context: Context, address: String, text: String, photo: Uri?, replyThread: Long?, replySubscription: Int?): Conversation {
         check(context.isDefaultSms())
         require(text.length <= 6000 && (text.isNotBlank() || photo != null)) {
             "Add a photo or enter a message of up to 6000 characters."
@@ -71,7 +71,8 @@ internal object MmsSend {
                 "${Mms.DATE} DESC, ${Mms._ID} DESC",
             )?.use { if (it.moveToFirst()) it.getInt(0) else null }
         } else null
-        val subscription = receivedOn ?: SubscriptionManager.getDefaultSmsSubscriptionId()
+        val subscription = replySubscription?.takeIf(SubscriptionManager::isValidSubscriptionId)
+            ?: receivedOn ?: SubscriptionManager.getDefaultSmsSubscriptionId()
         check(SubscriptionManager.isValidSubscriptionId(subscription)) { "Choose a default SMS SIM in Android Settings." }
         val manager = context.getSystemService(SmsManager::class.java).createForSubscriptionId(subscription)
         val carrierLimit = runCatching {

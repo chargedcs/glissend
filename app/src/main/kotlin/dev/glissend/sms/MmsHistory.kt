@@ -8,6 +8,7 @@ import android.provider.BaseColumns._ID as ID
 import android.provider.Telephony.Mms
 import android.provider.Telephony.MmsSms
 import android.provider.Telephony.Threads
+import android.telephony.PhoneNumberUtils
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.TextMessage
 
@@ -24,7 +25,7 @@ private val imageTypes = setOf("image/jpeg", "image/png", "image/webp", "image/g
 internal class MmsHistory(private val provider: ContentResolver) {
     private val partUri = Uri.withAppendedPath(Mms.CONTENT_URI, "part")
 
-    private data class Row(val id: Long, val thread: Long, val time: Long, val box: Int, val unread: Boolean, val pending: Boolean, val retrieveStatus: Int, val responseStatus: Int) {
+    private data class Row(val id: Long, val thread: Long, val time: Long, val box: Int, val unread: Boolean, val pending: Boolean, val retrieveStatus: Int, val responseStatus: Int, val subscription: Int) {
         val outgoing get() = box != Mms.MESSAGE_BOX_INBOX
     }
 
@@ -43,8 +44,10 @@ internal class MmsHistory(private val provider: ContentResolver) {
         }
     }
 
-    fun conversations(limit: Int, query: String, thread: Long? = null): SmsPage<Conversation> {
-        val entries = read(limit, thread = thread, query = query)
+    fun conversations(limit: Int, query: String): SmsPage<Conversation> =
+        conversationPage(read(limit, query = query), limit)
+
+    private fun conversationPage(entries: List<Entry>, limit: Int): SmsPage<Conversation> {
         val visible = entries.take(limit)
         val threadIds = visible.map { it.row.thread }
         val unread = unreadThreads(threadIds)
@@ -55,23 +58,53 @@ internal class MmsHistory(private val provider: ContentResolver) {
                 val members = recipients[row.thread].orEmpty()
                 val people = if (row.outgoing || members.isEmpty()) participants(row).ifEmpty { members } else members
                 val title = people.joinToString(", ").ifBlank { "Multimedia conversation" }
-                val replyAddress = members.takeIf { row.outgoing || it.size > 1 }
+                val directSubscription = members.singleOrNull()?.takeIf(::isPhoneRecipient)
+                    ?.let { directMmsSubscription(row, it) }
+                val replyAddress = members.takeIf { row.outgoing || it.size > 1 || directSubscription != null }
                     ?.takeIf { it.all(::isPhoneRecipient) }?.sorted()?.joinToString(", ").orEmpty()
-                Conversation(row.thread, replyAddress, title, entry.body, row.time, row.thread in unread)
+                Conversation(row.thread, replyAddress, title, entry.body, row.time, row.thread in unread, directSubscription)
             },
             entries.size > limit,
         )
     }
 
-    fun conversationAfterDownload(id: Long, previousThread: Long): Conversation? {
-        val thread = provider.query(
-            ContentUris.withAppendedId(Mms.CONTENT_URI, id),
-            arrayOf(Mms.THREAD_ID),
-            "${Mms.MESSAGE_TYPE} = ? AND ${Mms.MESSAGE_BOX} = ? AND ${Mms.THREAD_ID} != ?",
-            arrayOf(RETRIEVE_CONFIRMATION.toString(), Mms.MESSAGE_BOX_INBOX.toString(), previousThread.toString()),
-            null,
-        )?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: return null
-        return conversations(1, "", thread).items.firstOrNull()
+    fun conversationAfterDownload(id: Long): Conversation? =
+        conversationPage(read(1, id = id).filter { !it.row.pending && !it.row.outgoing }, 1).items.firstOrNull()
+
+    private fun directMmsSubscription(row: Row, sender: String): Int? {
+        if (row.pending) return null
+        val (id, subscription) = if (!row.outgoing) row.id to row.subscription else provider.query(
+            Mms.Inbox.CONTENT_URI, arrayOf(ID, Mms.SUBSCRIPTION_ID),
+            "${Mms.THREAD_ID} = ? AND ${Mms.MESSAGE_TYPE} = ?",
+            arrayOf(row.thread.toString(), RETRIEVE_CONFIRMATION.toString()),
+            "${Mms.DATE} DESC, $ID DESC",
+        )?.use { if (it.moveToFirst()) it.getLong(0) to it.getInt(1) else null } ?: return null
+        return subscription.takeIf { isDirectRecipient(id, sender) }
+    }
+
+    private fun isDirectRecipient(id: Long, sender: String): Boolean {
+        val uri = Uri.withAppendedPath(ContentUris.withAppendedId(Mms.CONTENT_URI, id), "addr")
+        return provider.query(
+            uri, arrayOf(Mms.Addr.TYPE, Mms.Addr.ADDRESS), "${Mms.Addr.TYPE} IN ($FROM, $TO, $CC)", null, null,
+        )?.use { rows ->
+            var recipient: String? = null
+            var hasTo = false
+            var hasSender = false
+            while (rows.moveToNext()) {
+                val address = rows.getString(1)?.substringBefore("/TYPE=")?.trim() ?: return false
+                if (!isPhoneRecipient(address)) return false
+                val number = PhoneNumberUtils.stripSeparators(address)
+                if (rows.getInt(0) == FROM) {
+                    if (number != PhoneNumberUtils.stripSeparators(sender)) return false
+                    hasSender = true
+                } else {
+                    if (recipient != null && number != recipient) return false
+                    recipient = number
+                    if (rows.getInt(0) == TO) hasTo = true
+                }
+            }
+            hasSender && hasTo
+        } ?: false
     }
 
     fun messages(thread: Long, limit: Int): SmsPage<TextMessage> {
@@ -123,13 +156,14 @@ internal class MmsHistory(private val provider: ContentResolver) {
         )
     }
 
-    private fun read(limit: Int, thread: Long? = null, query: String = ""): List<Entry> = buildList {
+    private fun read(limit: Int, thread: Long? = null, query: String = "", id: Long? = null): List<Entry> = buildList {
         val selection = "${Mms.MESSAGE_BOX} != ${Mms.MESSAGE_BOX_DRAFTS} AND " +
             "${Mms.MESSAGE_TYPE} IN ($SEND_REQUEST, $NOTIFICATION, $RETRIEVE_CONFIRMATION)"
         val seenThreads = mutableSetOf<Long>()
         provider.query(
-            Mms.CONTENT_URI,
-            arrayOf(ID, Mms.THREAD_ID, Mms.DATE, Mms.MESSAGE_BOX, Mms.READ, Mms.MESSAGE_TYPE, Mms.RETRIEVE_STATUS, Mms.RESPONSE_STATUS),
+            if (id == null) Mms.CONTENT_URI else ContentUris.withAppendedId(Mms.CONTENT_URI, id),
+            arrayOf(ID, Mms.THREAD_ID, Mms.DATE, Mms.MESSAGE_BOX, Mms.READ, Mms.MESSAGE_TYPE,
+                Mms.RETRIEVE_STATUS, Mms.RESPONSE_STATUS, Mms.SUBSCRIPTION_ID),
             if (thread == null) selection else "$selection AND ${Mms.THREAD_ID} = ?",
             thread?.let { arrayOf(it.toString()) },
             "${Mms.DATE} DESC, $ID DESC",
@@ -144,7 +178,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
                             Row(
                                 cursor.getLong(0), threadId, cursor.getLong(2) * 1000L, box,
                                 box == Mms.MESSAGE_BOX_INBOX && cursor.getInt(4) == 0,
-                                cursor.getInt(5) == NOTIFICATION, cursor.getInt(6), cursor.getInt(7),
+                                cursor.getInt(5) == NOTIFICATION, cursor.getInt(6), cursor.getInt(7), cursor.getInt(8),
                             ),
                         )
                     }

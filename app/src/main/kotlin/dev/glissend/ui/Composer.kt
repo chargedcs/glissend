@@ -62,10 +62,11 @@ internal fun Composer(
     val recipient = address.text.toString().trimEnd()
     val group = ',' in recipient
     val photo = editor.photo
-    val mms = group || editor.forceMms || photo != null
+    val mms = group || selected?.directMmsSubscription != null || editor.forceMms || photo != null
     val canSend = recipient.isNotBlank() && !recipient.endsWith(',') && (body.text.isNotBlank() || photo != null) && !sending
     val sendLabel = when {
         group -> "Send group MMS"
+        selected?.directMmsSubscription != null -> "Send MMS to sender"
         mms -> "Send MMS"
         else -> "Send text message"
     }

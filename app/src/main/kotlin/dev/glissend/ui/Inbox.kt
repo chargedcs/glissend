@@ -71,6 +71,7 @@ internal data class Conversation(
     val preview: String,
     val time: Long,
     val unread: Boolean = false,
+    val directMmsSubscription: Int? = null,
 )
 
 internal data class TextMessage(
