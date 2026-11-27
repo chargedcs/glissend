@@ -36,6 +36,8 @@ def originator(sender):
 
 
 def sender_for(mode):
+    if mode == "--delete-download":
+        return "2025550175"
     if mode == "--incoming-direct":
         return DIRECT_SENDER
     if mode == "--incoming-group-download-only":
@@ -183,7 +185,7 @@ if __name__ == "__main__":
         sys.stdout.buffer.write(PIXEL)
     else:
         reject_first_download = sys.argv[1] == "--download"
-        include_image = sys.argv[1] in ("--download", "--role-loss", "--incoming-direct") or sys.argv[1].startswith("--incoming-group")
+        include_image = sys.argv[1] in ("--download", "--role-loss", "--incoming-direct", "--delete-download") or sys.argv[1].startswith("--incoming-group")
         outbound_id, inbound_id, inbound_text, *expected = [item.encode("ascii") for item in sys.argv[2:]]
         with HTTPServer(("127.0.0.1", 0), Mmsc) as server:
             print(server.server_port, flush=True)

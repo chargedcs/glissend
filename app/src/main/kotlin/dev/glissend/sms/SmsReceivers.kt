@@ -28,13 +28,15 @@ class IncomingSmsReceiver : BroadcastReceiver() {
         val event = goAsync()
         incomingQueue.execute {
             try {
-                val row = try {
-                    SmsStore(context).accept(intent)
-                } catch (_: RuntimeException) {
-                    null
+                synchronized(messageWriteLock) {
+                    val row = try {
+                        SmsStore(context).accept(intent)
+                    } catch (_: RuntimeException) {
+                        null
+                    }
+                    if (row == null) event.resultCode = Sms.Intents.RESULT_SMS_GENERIC_ERROR
+                    else runCatching { notifyIncoming(context, row) }
                 }
-                if (row == null) event.resultCode = Sms.Intents.RESULT_SMS_GENERIC_ERROR
-                else runCatching { notifyIncoming(context, row) }
             } finally {
                 event.finish()
             }

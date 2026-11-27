@@ -5,7 +5,7 @@ script_dir=$(dirname "${BASH_SOURCE[0]}")
 source "$script_dir/emulator-sms-common.sh"
 mode=${2:-stock}
 case $mode in
-  stock|--notice|--download|--role-loss|--send|--send-reject|--send-photo|--send-photo-only|--reply|--incoming-group|--incoming-group-download-only|--incoming-group-manual|--incoming-group-conflict|--incoming-direct) ;;
+  stock|--notice|--download|--role-loss|--send|--send-reject|--send-photo|--send-photo-only|--reply|--incoming-group|--incoming-group-download-only|--incoming-group-manual|--incoming-group-conflict|--incoming-direct|--delete-download) ;;
   *) exit 2 ;;
 esac
 
@@ -420,7 +420,9 @@ SQL
     wait_for_text "$primary" "$inbound_text"
     wait_for_text "$primary" '1 attachment'
     start "$primary"
-    tap_text "$primary" '2025550193'
+    sender=2025550193
+    if [[ $mode == --delete-download ]]; then sender=2025550175; fi
+    tap_text "$primary" "$sender"
     wait_for_text "$primary" "$inbound_text"
   fi
 fi
@@ -464,6 +466,21 @@ SQL
           echo 'Verified the saved MMS download was recovered after role loss without another carrier request.'
         fi
         echo 'Verified Glissend MMS download, carrier acknowledgement, and stored text and image bytes.'
+        if [[ $mode == --delete-download ]]; then
+          tap_text "$primary" 'Delete conversation'
+          wait_for_text "$primary" 'Delete this conversation?'
+          tap_text "$primary" Delete
+          wait_for_text "$primary" Messages
+          remaining=$(device "$primary" shell su 0 sqlite3 \
+            /data/user/0/com.android.providers.telephony/databases/mmssms.db <<SQL
+SELECT (SELECT count(*) FROM pdu WHERE m_id = '$inbound') || ':' ||
+       (SELECT count(*) FROM part WHERE mid = $row);
+SQL
+          )
+          [[ $remaining == 0:0 ]]
+          ! device "$primary" shell su 0 test -e "$synced"
+          echo 'Verified deletion removed the downloaded MMS image file and its provider rows.'
+        fi
       else
         echo 'Verified stock WAP notification, loopback MMS download, and stored incoming text.'
       fi

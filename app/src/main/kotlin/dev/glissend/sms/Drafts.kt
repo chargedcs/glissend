@@ -37,6 +37,13 @@ internal class Drafts(context: Context) {
 
     fun clear(key: String): Boolean = update(key, null, null)
 
+    fun delete(key: String): Boolean {
+        val previous = photoUri(preferences.getString(key, null))
+        if (!preferences.edit().remove(key).commit()) return false
+        releaseUnreferencedPhoto(previous)
+        return true
+    }
+
     private fun update(key: String, value: String?, replacement: Uri?): Boolean {
         val old = preferences.getString(key, null)
         if (old == value) return true

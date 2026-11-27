@@ -25,7 +25,9 @@ class IncomingMmsReceiver : BroadcastReceiver() {
         val event = goAsync()
         mmsIncomingQueue.execute {
             try {
-                val accepted = runCatching { saveNotification(context, intent) }.getOrDefault(false)
+                val accepted = runCatching {
+                    synchronized(messageWriteLock) { saveNotification(context, intent) }
+                }.getOrDefault(false)
                 if (!accepted) event.resultCode = Sms.Intents.RESULT_SMS_GENERIC_ERROR
             } finally {
                 event.finish()

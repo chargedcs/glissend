@@ -46,13 +46,15 @@ class MmsDownloadReceiver : BroadcastReceiver() {
         downloadQueue.execute {
             try {
                 val callback = intent.data?.takeIf { it.scheme == "glissend-mms" }
-                if (callback == null) {
-                    if (context.isDefaultSms()) beginDownload(context, id)
-                } else {
-                    val token = callback.lastPathSegment?.takeIf(::validToken) ?: return@execute
-                    when (callback.host) {
-                        "download" -> finishDownload(context, id, token, status)
-                        "ack" -> payload(context, id, token, "ack").delete()
+                synchronized(messageWriteLock) {
+                    if (callback == null) {
+                        if (context.isDefaultSms()) beginDownload(context, id)
+                    } else {
+                        val token = callback.lastPathSegment?.takeIf(::validToken) ?: return@execute
+                        when (callback.host) {
+                            "download" -> finishDownload(context, id, token, status)
+                            "ack" -> payload(context, id, token, "ack").delete()
+                        }
                     }
                 }
             } catch (_: Exception) {

@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")/emulator-sms-common.sh"
+[[ $(device "$primary" shell su 0 id -u) == 0 ]]
+database=/data/user/0/com.android.providers.telephony/databases/mmssms.db
+sql() { device "$primary" shell su 0 sqlite3 "$database"; }
+token=$(date +%s)
+target=2025550151
+neighbor=2025550152
+body="GlissendDelete$token"
+kept="GlissendKeep$token"
+draft="GlissendDraft$token"
+incoming="GlissendMixed$token"
+locked="GlissendLocked$token"
+late="GlissendLate$token"
+restore() {
+  local status=$?
+  device "$primary" shell cmd role add-role-holder --user 0 "$role" com.android.messaging || status=1
+  exit "$status"
+}
+trap restore EXIT
+
+device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
+device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+start "$primary"
+device "$primary" emu sms send "$target" "$body" | tr -d '\r' | grep -qx OK
+device "$primary" emu sms send "$neighbor" "$kept" | tr -d '\r' | grep -qx OK
+wait_for_text "$primary" "$body"
+wait_for_text "$primary" "$kept"
+thread=$(sql <<SQL
+SELECT thread_id FROM sms WHERE address = '$target' AND body = '$body';
+SQL
+)
+[[ $thread =~ ^[1-9][0-9]*$ ]]
+mms_id=$(sql <<SQL
+.timeout 2500
+BEGIN IMMEDIATE;
+INSERT INTO sms (thread_id, address, date, type, body, locked, read, seen, sub_id)
+SELECT $thread, '$target', date - 10000, 1, '$locked', 1, 1, 1, sub_id
+FROM sms WHERE address = '$target' AND body = '$body';
+INSERT INTO pdu (thread_id, msg_box, m_type, m_id, date, read, seen, sub_id)
+SELECT $thread, 1, 132, '$incoming', date / 1000 - 5, 0, 0, sub_id
+FROM sms WHERE address = '$target' AND body = '$body';
+INSERT INTO part (mid, ct, text, seq)
+SELECT _id, 'text/plain', '$incoming', 0 FROM pdu WHERE m_id = '$incoming';
+COMMIT;
+SELECT _id FROM pdu WHERE m_id = '$incoming';
+SQL
+)
+[[ $mms_id =~ ^[1-9][0-9]*$ ]]
+cached="cache/mms-payloads/$mms_id-5c820401-e27c-4705-8692-6a983be1ca5c.pdu"
+device "$primary" shell run-as "$app" mkdir -p cache/mms-payloads
+device "$primary" shell run-as "$app" touch "$cached"
+counts() {
+  sql <<SQL
+SELECT (SELECT COUNT(*) FROM sms WHERE thread_id = $thread AND body = '$body') || ':' ||
+       (SELECT COUNT(*) FROM pdu WHERE thread_id = $thread AND m_id = '$incoming') || ':' ||
+       (SELECT COUNT(*) FROM part WHERE mid = $mms_id AND text = '$incoming') || ':' ||
+       (SELECT COUNT(*) FROM sms WHERE address = '$neighbor' AND body = '$kept') || ':' ||
+       (SELECT COUNT(*) FROM sms WHERE thread_id = $thread AND body = '$locked' AND locked = 1) || ':' ||
+       (SELECT COUNT(*) FROM sms WHERE thread_id = $thread AND body = '$late');
+SQL
+}
+start "$primary"
+tap_text "$primary" "$body"
+wait_for_text "$primary" "$incoming"
+tap_text "$primary" 'Text message'
+device "$primary" shell input text "$draft"
+device "$primary" shell input keyevent KEYCODE_BACK
+tap_text "$primary" 'Delete conversation'
+wait_for_text "$primary" 'Delete this conversation?'
+tap_text "$primary" Cancel
+wait_for_text "$primary" "$draft"
+[[ $(counts) == 1:1:1:1:1:0 ]]
+device "$primary" shell run-as "$app" test -f "$cached"
+
+tap_text "$primary" 'Delete conversation'
+window "$primary" | python3 -c '
+import sys, xml.etree.ElementTree as ET
+assert any(node.get("text") == "Delete" and node.get("enabled") == "true" for node in ET.parse(sys.stdin).iter("node"))
+'
+device "$primary" emu sms send "$target" "$late" | tr -d '\r' | grep -qx OK
+for _ in {1..10}; do
+  if [[ $(counts) == 1:1:1:1:1:1 ]]; then break; fi
+  sleep 1
+done
+[[ $(counts) == 1:1:1:1:1:1 ]]
+tap_text "$primary" Delete
+wait_for_text "$primary" Messages
+wait_for_text "$primary" "$kept"
+[[ $(counts) == 0:0:0:1:1:1 ]]
+! device "$primary" shell run-as "$app" test -f "$cached"
+start "$primary"
+wait_for_text "$primary" "$kept"
+ui=$(window "$primary")
+[[ $ui != *"$body"* && $ui != *"$incoming"* ]]
+tap_text "$primary" "$late"
+ui=$(window "$primary")
+[[ $ui != *"$draft"* ]]
+echo 'Verified cancellation, mixed SMS and MMS deletion, draft removal after restart, and preservation of locked, late and unrelated messages.'

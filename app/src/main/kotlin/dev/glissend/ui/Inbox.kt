@@ -74,6 +74,7 @@ internal data class Conversation(
     val time: Long,
     val unread: Boolean = false,
     val mmsReplySubscription: Int? = null,
+    val unavailableReplyAddress: String = "",
 )
 
 internal data class TextMessage(
@@ -109,6 +110,7 @@ internal fun Inbox(
     downloadMms: ((Long) -> Unit)? = null,
     groupChoices: (suspend (Long) -> MmsGroupOptions?)? = null,
     chooseGroupNumber: ((Long, MmsGroupOptions) -> Unit)? = null,
+    onDeleteConversation: (() -> Unit)? = null,
 ) {
     var searching by remember { mutableStateOf(false) }
     val localSearch = remember { TextFieldState() }
@@ -228,8 +230,14 @@ internal fun Inbox(
                             style = type.headlineSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { heading() },
+                            modifier = Modifier.weight(1f).semantics { heading() },
                         )
+                        if (onDeleteConversation != null) {
+                            Spacer(Modifier.width(9.dp))
+                            GlassSurface(input, Modifier.size(49.dp), onClick = onDeleteConversation) {
+                                Glyph(Symbol.Delete, "Delete conversation")
+                            }
+                        }
                     }
                 }
 

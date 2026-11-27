@@ -16,6 +16,7 @@ import android.provider.Telephony.Sms
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import java.util.UUID
+import java.io.File
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.TextMessage
 import kotlinx.coroutines.channels.awaitClose
@@ -27,6 +28,7 @@ internal fun Context.isDefaultSms(): Boolean = getSystemService(RoleManager::cla
 } == true
 
 private val sendResultsLock = Any()
+internal val messageWriteLock = Any()
 
 private data class PendingSend(val timestamp: Long, val token: String, val parts: String) {
     fun encode() = "$timestamp|$token|$parts"
@@ -42,6 +44,7 @@ private data class PendingSend(val timestamp: Long, val token: String, val parts
 }
 
 internal data class SmsPage<T>(val items: List<T> = emptyList(), val hasOlder: Boolean = false)
+internal data class ConversationDeletion(val thread: Long, val sms: Set<Long>, val mms: Set<Long>)
 
 internal class SmsStore(private val context: Context) {
     private val provider = context.contentResolver
@@ -149,6 +152,63 @@ internal class SmsStore(private val context: Context) {
 
     fun markMmsRead(threadId: Long, rows: List<Long>) {
         if (context.isDefaultSms()) rows.chunked(200).forEach { mms.markRead(threadId, it) }
+    }
+
+    fun prepareConversationDeletion(thread: Long): ConversationDeletion {
+        check(thread > 0)
+        if (!context.isDefaultSms()) throw SecurityException()
+        return ConversationDeletion(thread, deletableRows(Sms.CONTENT_URI, thread), deletableRows(Mms.CONTENT_URI, thread))
+    }
+
+    private val deletable = "${Sms.THREAD_ID} = ? AND (${Sms.LOCKED} = 0 OR ${Sms.LOCKED} IS NULL)"
+
+    private fun deletableRows(uri: Uri, thread: Long): Set<Long> = buildSet {
+        checkNotNull(provider.query(uri, arrayOf(ID), deletable, arrayOf(thread.toString()), null)).use {
+            while (it.moveToNext()) add(it.getLong(0))
+        }
+    }
+
+    fun deleteConversation(snapshot: ConversationDeletion): Boolean = synchronized(messageWriteLock) {
+        if (!context.isDefaultSms()) throw SecurityException()
+        val thread = snapshot.thread
+        fun delete(uri: Uri, rows: Set<Long>, multimedia: Boolean): Boolean {
+            val removed = mutableSetOf<Long>()
+            var remaining = false
+            for (batch in rows.chunked(200)) {
+                val byId = "$ID IN (${batch.joinToString(",") { "?" }})"
+                val ids = batch.map(Long::toString).toTypedArray()
+                provider.delete(uri, "$deletable AND $byId", arrayOf(thread.toString()) + ids)
+                val surviving = buildSet {
+                    checkNotNull(provider.query(uri, arrayOf(ID, Sms.THREAD_ID, Sms.LOCKED), byId, ids, null))
+                        .use { cursor ->
+                            while (cursor.moveToNext()) {
+                                add(cursor.getLong(0))
+                                if (cursor.getLong(1) == thread && cursor.getInt(2) == 0) remaining = true
+                            }
+                        }
+                }
+                removed.addAll(batch - surviving)
+            }
+            removed.forEach { cancelIncomingNotification(context, it, multimedia) }
+            val cacheCleared = !multimedia || deleteCachedDownloads(removed)
+            return !remaining && cacheCleared
+        }
+        val smsRemoved = delete(Sms.CONTENT_URI, snapshot.sms, false)
+        val mmsRemoved = delete(Mms.CONTENT_URI, snapshot.mms, true)
+        smsRemoved && mmsRemoved
+    }
+
+    private fun deleteCachedDownloads(rows: Set<Long>): Boolean {
+        if (rows.isEmpty()) return true
+        val files = File(context.cacheDir, "mms-payloads").listFiles().orEmpty()
+        var saved = true
+        for (file in files) {
+            if (file.name.substringBefore('-').toLongOrNull() in rows && !file.delete() && file.exists()) saved = false
+        }
+        val cache = context.getSharedPreferences("mms_downloads", Context.MODE_PRIVATE)
+        val edit = cache.edit()
+        rows.forEach { edit.remove(it.toString()) }
+        return edit.commit() && saved
     }
 
     fun markRead(threadId: Long, rows: List<Long>) {

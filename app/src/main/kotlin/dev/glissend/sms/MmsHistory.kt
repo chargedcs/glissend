@@ -97,7 +97,12 @@ internal class MmsHistory(private val provider: ContentResolver) {
                 }
                 val replyAddress = members.takeIf { row.outgoing || it.size > 1 || replySubscription != null }
                     ?.takeIf { it.all(::isPhoneRecipient) }?.sorted()?.joinToString(", ").orEmpty()
-                Conversation(row.thread, replyAddress, title, entry.body, row.time, row.thread in unread, replySubscription)
+                Conversation(
+                    row.thread, replyAddress, title, entry.body, row.time, row.thread in unread, replySubscription,
+                    unavailableReplyAddress = if (replyAddress.isEmpty()) {
+                        members.singleOrNull()?.takeIf(::isPhoneRecipient).orEmpty()
+                    } else "",
+                )
             },
             entries.size > limit,
         )
