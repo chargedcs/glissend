@@ -48,6 +48,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -74,6 +75,7 @@ internal data class ComposeRequest(
 )
 
 private data class GroupSetup(val row: Long, val thread: Long, val options: MmsGroupOptions)
+private data class DeleteSelection(val conversation: Conversation, val message: TextMessage? = null)
 
 @Composable
 internal fun LiveInbox(
@@ -112,7 +114,7 @@ internal fun LiveInbox(
     var groupSetup by remember { mutableStateOf<GroupSetup?>(null) }
     var groupSetupBusy by remember { mutableStateOf(false) }
     var groupSetupError by remember { mutableStateOf<String?>(null) }
-    var deleteTarget by remember { mutableStateOf<Conversation?>(null) }
+    var deleteTarget by remember { mutableStateOf<DeleteSelection?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
     var permissionRow by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -357,7 +359,13 @@ internal fun LiveInbox(
         sending = sending,
         onDeleteConversation = if (selected != null && !sending) {
             {
-                deleteTarget = selected
+                deleteTarget = selected?.let { DeleteSelection(it) }
+                deleteError = null
+            }
+        } else null,
+        onDeleteMessage = if (selected != null && !sending) {
+            { message ->
+                deleteTarget = selected?.let { DeleteSelection(it, message) }
                 deleteError = null
             }
         } else null,
@@ -442,10 +450,13 @@ internal fun LiveInbox(
             }
         },
     )
-    deleteTarget?.let { target ->
+    deleteTarget?.let { selection ->
+        val target = selection.conversation
+        val message = selection.message
         var snapshot by remember(target.id) { mutableStateOf<ConversationDeletion?>(null) }
         var historyDeleted by remember(target.id) { mutableStateOf(false) }
-        LaunchedEffect(target.id) {
+        LaunchedEffect(selection) {
+            if (message != null) return@LaunchedEffect
             try {
                 snapshot = withContext(Dispatchers.IO) { store.prepareConversationDeletion(target.id) }
             } catch (_: SecurityException) {
@@ -460,23 +471,35 @@ internal fun LiveInbox(
         val dismiss = { if (!deleting) deleteTarget = null }
         AlertDialog(
             onDismissRequest = dismiss,
-            title = { Text("Delete this conversation?") },
+            title = { Text(if (message == null) "Delete this conversation?" else "Delete this message?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(target.title, style = MaterialTheme.typography.titleSmall)
-                    Text("Delete the current messages, attachments and draft from this device? Locked messages and new arrivals stay.")
+                    if (message == null) {
+                        Text("Delete the current messages, attachments and draft from this device? Locked messages and new arrivals stay.")
+                    } else {
+                        Text(message.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text("This message and its attachments will be removed from this device.")
+                    }
                     deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
-                TextButton(enabled = snapshot != null && !deleting, onClick = {
-                    val rows = snapshot ?: return@TextButton
+                TextButton(enabled = (message != null || snapshot != null) && !deleting, onClick = {
+                    val rows = snapshot
                     val key = target.replyDraftKey() ?: target.unavailableReplyAddress.takeIf(String::isNotEmpty)?.let { "thread:$it" }
                     val retryDraft = historyDeleted
                     deleting = true
                     deleteError = null
                     scope.launch {
                         try {
+                            if (message != null) {
+                                val removed = withContext(Dispatchers.IO) { store.deleteMessage(target.id, message) }
+                                if (removed) deleteTarget = null
+                                else deleteError = "Could not remove this message. It may be locked or in another conversation."
+                                return@launch
+                            }
+                            if (rows == null) return@launch
                             val draftRemoved = withContext(Dispatchers.IO) {
                                 if (retryDraft || store.deleteConversation(rows)) key?.let(drafts::delete) ?: true
                                 else null
