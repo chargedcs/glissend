@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir=$(dirname "${BASH_SOURCE[0]}")
 source "$script_dir/emulator-sms-common.sh"
 mode=${2:-stock}
-[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject || $mode == --send-photo || $mode == --send-photo-only || $mode == --reply ]]
+[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject || $mode == --send-photo || $mode == --send-photo-only || $mode == --reply || $mode == --incoming-group || $mode == --incoming-group-download-only ]]
 
 [[ $(device "$primary" shell getprop ro.build.version.sdk) == 33 ]]
 [[ $(device "$primary" shell su 0 id -u) == 0 ]]
@@ -65,6 +65,9 @@ restore() {
   fi
   if [[ $mode != stock ]]; then
     device "$primary" shell cmd role add-role-holder --user 0 "$role" "$stock" || status=1
+  fi
+  if [[ $mode == --incoming-group* ]]; then
+    device "$primary" shell pm revoke "$app" android.permission.READ_PHONE_NUMBERS || status=1
   fi
   if [[ -n $rotation ]]; then restore_rotation || status=1; fi
   if [[ -n $test_photo ]]; then
@@ -283,6 +286,12 @@ notification=$(python3 "$script_dir/mms-test-server.py" --notification "$port" "
 if [[ $mode != stock ]]; then
   device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
   device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+  if [[ $mode == --incoming-group* ]]; then
+    device "$primary" shell am force-stop "$app"
+    device "$primary" shell pm revoke "$app" android.permission.READ_PHONE_NUMBERS
+    device "$primary" shell dumpsys package "$app" | grep -F 'android.permission.READ_PHONE_NUMBERS: granted=false'
+    device "$primary" shell run-as "$app" rm -f shared_prefs/mms_choices.xml
+  fi
   start "$primary"
 fi
 device "$primary" shell su 0 env "CLASSPATH=$injector" app_process /system/bin InjectMmsFixture "$notification" "$subscription"
@@ -307,11 +316,24 @@ SQL
   if [[ $mode == --notice ]]; then exit 0; fi
 
   tap_text "$primary" 'Download MMS'
+  if [[ $mode == --incoming-group* ]]; then wait_for_text "$primary" 'Enable group MMS replies?'; fi
+  ui=$(window "$primary")
+  if [[ $ui == *'Enable group MMS replies?'* ]]; then
+    if [[ $mode == --incoming-group ]]; then
+      tap_text "$primary" 'Enable group replies'
+      allow=com.android.permissioncontroller:id/permission_allow_button
+      wait_for_text "$primary" "$allow"
+      tap_text "$primary" "$allow"
+      device "$primary" shell dumpsys package "$app" | grep -F 'android.permission.READ_PHONE_NUMBERS: granted=true'
+    else
+      tap_text "$primary" 'Download only'
+    fi
+  fi
   if [[ $mode == --download ]]; then
     wait_for_text "$primary" 'MMS · Download failed'
     grep -Fq 'Served one invalid MMS response' "$server_log"
     tap_text "$primary" 'Download MMS'
-  else
+  elif [[ $mode == --role-loss ]]; then
     for _ in {1..15}; do
       if grep -Fq 'Waiting for synthetic SMS role change' "$server_log"; then break; fi
       sleep 0.3
@@ -329,11 +351,46 @@ SQL
     tap_text "$primary" 'Multimedia message available'
     tap_text "$primary" 'Download MMS'
   fi
-  wait_for_text "$primary" "$inbound_text"
-  wait_for_text "$primary" '1 attachment'
-  start "$primary"
-  tap_text "$primary" '2025550193'
-  wait_for_text "$primary" "$inbound_text"
+  if [[ $mode == --incoming-group ]]; then
+    for _ in {1..15}; do
+      if grep -Fq 'Accepted MMS retrieval acknowledgement' "$server_log"; then break; fi
+      sleep 1
+    done
+    grep -Fq 'Accepted MMS retrieval acknowledgement' "$server_log"
+    wait_for_text "$primary" "$inbound_text"
+    wait_for_text "$primary" 'Send group MMS'
+    tap_text "$primary" 'Text message'
+    device "$primary" shell input text "Reply$marker"
+    tap_text "$primary" 'Send group MMS'
+    for _ in {1..15}; do
+      sent=$(device "$primary" shell su 0 content query --uri content://mms/sent --projection m_id)
+      if [[ $sent == *"m_id=$confirmation-reply"* ]]; then break; fi
+      sleep 1
+    done
+    [[ $sent == *"m_id=$confirmation-reply"* ]]
+    same_thread=$(device "$primary" shell su 0 sqlite3 \
+      /data/user/0/com.android.providers.telephony/databases/mmssms.db <<SQL
+SELECT COUNT(DISTINCT thread_id) || ':' || COUNT(DISTINCT sub_id) || ':' || COUNT(*) FROM pdu
+WHERE m_id IN ('$inbound', '$confirmation-reply');
+SQL
+    )
+    [[ $same_thread == 1:1:2 ]]
+    start "$primary"
+    tap_text "$primary" "Reply$marker"
+    wait_for_text "$primary" "$inbound_text"
+    echo 'Verified the incoming group and exact reply recipients, with the receiving SIM excluded.'
+  elif [[ $mode == --incoming-group-download-only ]]; then
+    wait_for_text "$primary" "$inbound_text"
+    [[ $(window "$primary") != *'Send group MMS'* ]]
+    device "$primary" shell dumpsys package "$app" | grep -F 'android.permission.READ_PHONE_NUMBERS: granted=false'
+    echo 'Verified an incoming group downloads in the sender thread when SIM-number access is declined.'
+  else
+    wait_for_text "$primary" "$inbound_text"
+    wait_for_text "$primary" '1 attachment'
+    start "$primary"
+    tap_text "$primary" '2025550193'
+    wait_for_text "$primary" "$inbound_text"
+  fi
 fi
 
 for _ in {1..25}; do
@@ -355,6 +412,14 @@ SQL
         [[ $synced == /data/*/app_parts/* ]]
         image_checksum=$(device "$primary" shell su 0 sha256sum "$synced")
         [[ $image_checksum == 8cfffd20ce10a367b108a4f96b2550883e5bc96fea1e4d23b1195531e4cf6175* ]]
+        if [[ $mode == --incoming-group* ]]; then
+          addresses=$(device "$primary" shell su 0 sqlite3 \
+            /data/user/0/com.android.providers.telephony/databases/mmssms.db <<SQL
+SELECT type, address FROM addr WHERE msg_id = $row ORDER BY type, address;
+SQL
+          )
+          [[ $addresses == $'130|2025550187\n137|2025550193\n151|+15551234567\n151|2025550188' ]]
+        fi
         if [[ $mode == --role-loss ]]; then
           [[ $(grep -Fc 'GET /retrieve/' "$server_log") == 1 ]]
           echo 'Verified the saved MMS download was recovered after role loss without another carrier request.'

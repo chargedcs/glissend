@@ -43,8 +43,8 @@ internal class MmsHistory(private val provider: ContentResolver) {
         }
     }
 
-    fun conversations(limit: Int, query: String): SmsPage<Conversation> {
-        val entries = read(limit, query = query)
+    fun conversations(limit: Int, query: String, thread: Long? = null): SmsPage<Conversation> {
+        val entries = read(limit, thread = thread, query = query)
         val visible = entries.take(limit)
         val threadIds = visible.map { it.row.thread }
         val unread = unreadThreads(threadIds)
@@ -61,6 +61,17 @@ internal class MmsHistory(private val provider: ContentResolver) {
             },
             entries.size > limit,
         )
+    }
+
+    fun conversationAfterDownload(id: Long, previousThread: Long): Conversation? {
+        val thread = provider.query(
+            ContentUris.withAppendedId(Mms.CONTENT_URI, id),
+            arrayOf(Mms.THREAD_ID),
+            "${Mms.MESSAGE_TYPE} = ? AND ${Mms.MESSAGE_BOX} = ? AND ${Mms.THREAD_ID} != ?",
+            arrayOf(RETRIEVE_CONFIRMATION.toString(), Mms.MESSAGE_BOX_INBOX.toString(), previousThread.toString()),
+            null,
+        )?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: return null
+        return conversations(1, "", thread).items.firstOrNull()
     }
 
     fun messages(thread: Long, limit: Int): SmsPage<TextMessage> {

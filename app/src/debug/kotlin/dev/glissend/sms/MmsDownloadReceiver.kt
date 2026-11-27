@@ -1,5 +1,7 @@
 package dev.glissend.sms
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -7,10 +9,14 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Telephony.Mms
+import android.provider.Telephony.Threads
+import android.telephony.PhoneNumberUtils
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import android.util.Base64
 import androidx.core.content.FileProvider
 import dev.glissend.mms.codec.pdu.AcknowledgeInd
@@ -28,6 +34,7 @@ private const val MAX_PAYLOAD = 4 * 1024 * 1024
 private const val RETRY_AFTER_MS = 120_000L
 private const val TYPE_PENDING = PduHeaders.MESSAGE_TYPE_NOTIFICATION_IND
 private const val TYPE_DOWNLOADED = PduHeaders.MESSAGE_TYPE_RETRIEVE_CONF
+private const val RECIPIENT_TYPES = "${Mms.Addr.TYPE} IN (${PduHeaders.TO}, ${PduHeaders.CC})"
 private val downloadQueue = Executors.newSingleThreadExecutor()
 
 class MmsPayloadProvider : FileProvider()
@@ -234,6 +241,69 @@ private fun parseDownload(bytes: ByteArray): RetrieveConf? {
     return response.takeIf { it.retrieveStatus == 0 || it.retrieveStatus == PduHeaders.RETRIEVE_STATUS_OK }
 }
 
+private fun storeRecipients(
+    context: Context,
+    row: Uri,
+    subscription: Int,
+    response: RetrieveConf,
+): Long? {
+    val provider = context.contentResolver
+    val addressUri = Uri.withAppendedPath(row, "addr")
+    val sender = provider.query(
+        addressUri, arrayOf(Mms.Addr.ADDRESS), "${Mms.Addr.TYPE} = ?", arrayOf(PduHeaders.FROM.toString()), null,
+    )?.use { if (it.moveToFirst()) it.getString(0) else null }
+    val recipients = buildSet {
+        for ((type, values) in listOf(PduHeaders.TO to response.to, PduHeaders.CC to response.cc)) {
+            for (value in values.orEmpty()) {
+                val address = value.string.trim()
+                if (address.length in 1..254 && address != "insert-address-token") add(type to address)
+            }
+        }
+    }
+    val thread = sender?.let {
+        val retrievedSender = response.from?.string?.trim()?.takeUnless { address ->
+            address.isBlank() || address == "insert-address-token"
+        }
+        groupThread(context, subscription, it, retrievedSender, recipients.map { entry -> entry.second })
+    }
+    provider.delete(addressUri, RECIPIENT_TYPES, null)
+    for ((type, address) in recipients) {
+        checkNotNull(provider.insert(addressUri, ContentValues().apply {
+            put(Mms.Addr.TYPE, type)
+            put(Mms.Addr.ADDRESS, address)
+            put(Mms.Addr.CHARSET, 106)
+        }))
+    }
+    return thread
+}
+
+@SuppressLint("MissingPermission")
+private fun groupThread(
+    context: Context,
+    subscription: Int,
+    sender: String,
+    retrievedSender: String?,
+    recipients: List<String>,
+): Long? {
+    if (recipients.size < 2 ||
+        context.checkSelfPermission(Manifest.permission.READ_PHONE_NUMBERS) != PackageManager.PERMISSION_GRANTED
+    ) return null
+    val self = runCatching { context.getSystemService(SubscriptionManager::class.java).getPhoneNumber(subscription) }
+        .getOrNull()?.takeIf(String::isNotBlank) ?: return null
+    val country = context.getSystemService(TelephonyManager::class.java)
+        .createForSubscriptionId(subscription).simCountryIso.uppercase()
+    fun sameNumber(first: String, second: String): Boolean =
+        first == second || PhoneNumberUtils.areSamePhoneNumber(first, second, country)
+
+    if (retrievedSender != null && !sameNumber(sender, retrievedSender)) return null
+    if (recipients.none { sameNumber(it, self) } || sameNumber(sender, self)) return null
+    val members = mutableListOf(sender)
+    for (recipient in recipients) {
+        if (!sameNumber(recipient, self) && members.none { sameNumber(it, recipient) }) members.add(recipient)
+    }
+    return if (members.size > 1) Threads.getOrCreateThreadId(context, members.toSet()) else null
+}
+
 private fun storeDownload(context: Context, id: Long, notice: Notice, response: RetrieveConf): Boolean {
     val body = response.body ?: return false
     if (body.partsNum !in 1..100) return false
@@ -268,7 +338,13 @@ private fun storeDownload(context: Context, id: Long, notice: Notice, response: 
                 provider.openOutputStream(ref)?.use { it.write(data) } ?: return false
             }
         }
+        val group = storeRecipients(context, row, notice.subscription, response)
         saved = provider.update(row, ContentValues().apply {
+            if (group != null) {
+                put(Mms.THREAD_ID, group)
+                put(Mms.READ, 0)
+                put(Mms.SEEN, 0)
+            }
             put(Mms.MESSAGE_TYPE, TYPE_DOWNLOADED)
             put(Mms.RETRIEVE_STATUS, PduHeaders.RETRIEVE_STATUS_OK)
             response.messageId?.let { put(Mms.MESSAGE_ID, it.toString(Charsets.ISO_8859_1)) }
@@ -277,6 +353,7 @@ private fun storeDownload(context: Context, id: Long, notice: Notice, response: 
     } finally {
         if (!saved && readNotice(context, id) == notice) {
             inserted.forEach { provider.delete(it, null, null) }
+            provider.delete(Uri.withAppendedPath(row, "addr"), RECIPIENT_TYPES, null)
         }
     }
 }
