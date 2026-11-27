@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir=$(dirname "${BASH_SOURCE[0]}")
 source "$script_dir/emulator-sms-common.sh"
 mode=${2:-stock}
-[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject || $mode == --send-photo || $mode == --send-photo-only || $mode == --reply || $mode == --incoming-group || $mode == --incoming-group-download-only ]]
+[[ $mode == stock || $mode == --notice || $mode == --download || $mode == --role-loss || $mode == --send || $mode == --send-reject || $mode == --send-photo || $mode == --send-photo-only || $mode == --reply || $mode == --incoming-group || $mode == --incoming-group-download-only || $mode == --incoming-direct ]]
 
 [[ $(device "$primary" shell getprop ro.build.version.sdk) == 33 ]]
 [[ $(device "$primary" shell su 0 id -u) == 0 ]]
@@ -282,7 +282,7 @@ subscription=$(device "$primary" shell su 0 content query --uri content://mms/se
 [[ $subscription =~ ^[0-9]+$ ]]
 device "$primary" push "$scratch/inject.jar" "$injector"
 device "$primary" shell chmod 444 "$injector"
-notification=$(python3 "$script_dir/mms-test-server.py" --notification "$port" "$inbound")
+notification=$(python3 "$script_dir/mms-test-server.py" --notification "$port" "$inbound" "$mode")
 if [[ $mode != stock ]]; then
   device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
   device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
@@ -299,7 +299,7 @@ device "$primary" shell su 0 env "CLASSPATH=$injector" app_process /system/bin I
 if [[ $mode != stock ]]; then
   wait_for_text "$primary" 'Multimedia message available'
   sleep 1
-  notification=$(python3 "$script_dir/mms-test-server.py" --notification "$port" "$inbound")
+  notification=$(python3 "$script_dir/mms-test-server.py" --notification "$port" "$inbound" "$mode")
   device "$primary" shell su 0 env "CLASSPATH=$injector" app_process /system/bin InjectMmsFixture "$notification" "$subscription"
   start "$primary"
   tap_text "$primary" 'Multimedia message available'
@@ -351,17 +351,19 @@ SQL
     tap_text "$primary" 'Multimedia message available'
     tap_text "$primary" 'Download MMS'
   fi
-  if [[ $mode == --incoming-group ]]; then
+  if [[ $mode == --incoming-group || $mode == --incoming-direct ]]; then
     for _ in {1..15}; do
       if grep -Fq 'Accepted MMS retrieval acknowledgement' "$server_log"; then break; fi
       sleep 1
     done
     grep -Fq 'Accepted MMS retrieval acknowledgement' "$server_log"
     wait_for_text "$primary" "$inbound_text"
-    wait_for_text "$primary" 'Send group MMS'
+    send_label='Send group MMS'
+    if [[ $mode == --incoming-direct ]]; then send_label='Send MMS to sender'; fi
+    wait_for_text "$primary" "$send_label"
     tap_text "$primary" 'Text message'
     device "$primary" shell input text "Reply$marker"
-    tap_text "$primary" 'Send group MMS'
+    tap_text "$primary" "$send_label"
     for _ in {1..15}; do
       sent=$(device "$primary" shell su 0 content query --uri content://mms/sent --projection m_id)
       if [[ $sent == *"m_id=$confirmation-reply"* ]]; then break; fi
@@ -378,10 +380,16 @@ SQL
     start "$primary"
     tap_text "$primary" "Reply$marker"
     wait_for_text "$primary" "$inbound_text"
-    echo 'Verified the incoming group and exact reply recipients, with the receiving SIM excluded.'
+    wait_for_text "$primary" "$send_label"
+    if [[ $mode == --incoming-direct ]]; then
+      echo 'Verified direct MMS reply went only to the sender and reopened in the same conversation.'
+    else
+      echo 'Verified the incoming group and exact reply recipients, with the receiving SIM excluded.'
+    fi
   elif [[ $mode == --incoming-group-download-only ]]; then
     wait_for_text "$primary" "$inbound_text"
-    [[ $(window "$primary") != *'Send group MMS'* ]]
+    ui=$(window "$primary")
+    [[ $ui != *'Send group MMS'* && $ui != *'Send MMS'* && $ui != *'Send text message'* ]]
     device "$primary" shell dumpsys package "$app" | grep -F 'android.permission.READ_PHONE_NUMBERS: granted=false'
     echo 'Verified an incoming group downloads in the sender thread when SIM-number access is declined.'
   else
@@ -418,7 +426,9 @@ SQL
 SELECT type, address FROM addr WHERE msg_id = $row ORDER BY type, address;
 SQL
           )
-          [[ $addresses == $'130|2025550187\n137|2025550193\n151|+15551234567\n151|2025550188' ]]
+          sender=2025550193
+          if [[ $mode == --incoming-group-download-only ]]; then sender=2025550179; fi
+          [[ $addresses == "$(printf '130|2025550187\n137|%s\n151|+15551234567\n151|2025550188' "$sender")" ]]
         fi
         if [[ $mode == --role-loss ]]; then
           [[ $(grep -Fc 'GET /retrieve/' "$server_log") == 1 ]]

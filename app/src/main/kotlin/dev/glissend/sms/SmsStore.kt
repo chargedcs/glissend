@@ -138,8 +138,8 @@ internal class SmsStore(private val context: Context) {
         return SmsPage(combined.take(limit), combined.size > limit || items.size > limit || multimedia.hasOlder)
     }
 
-    fun mmsConversationAfterDownload(id: Long, previousThread: Long): Conversation? =
-        if (context.isDefaultSms()) mms.conversationAfterDownload(id, previousThread) else null
+    fun mmsConversationAfterDownload(id: Long): Conversation? =
+        if (context.isDefaultSms()) mms.conversationAfterDownload(id) else null
 
     fun markMmsRead(threadId: Long, rows: List<Long>) {
         if (context.isDefaultSms()) rows.chunked(200).forEach { mms.markRead(threadId, it) }

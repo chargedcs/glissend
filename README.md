@@ -44,6 +44,7 @@ scripts/smoke-mms-carrier.sh emulator-5560 --role-loss
 scripts/smoke-mms-carrier.sh emulator-5560 --send
 scripts/smoke-mms-carrier.sh emulator-5560 --send-reject
 scripts/smoke-mms-carrier.sh emulator-5560 --reply
+scripts/smoke-mms-carrier.sh emulator-5560 --incoming-direct
 scripts/smoke-mms-carrier.sh emulator-5560 --incoming-group
 scripts/smoke-mms-carrier.sh emulator-5560 --incoming-group-download-only
 scripts/smoke-mms-carrier.sh emulator-5560 --send-photo
@@ -54,7 +55,7 @@ scripts/smoke-mms-images.sh emulator-5560
 
 This control temporarily changes the simulated carrier's MMS settings. It verifies a group send and a WAP-triggered download against a loopback-only server, checks Android's Sent and Inbox providers, and restores the original settings. The history smoke test then opens the resulting group message in Glissend. With the debug APK installed, the notice control verifies that Glissend keeps the incoming MMS available after a restart. The download controls exercise explicit retrieval, retry after an invalid carrier response, attachment integrity, and recovery after the SMS role changes. The send controls verify Glissend's group MMS from an Android share intent and from the new-message composer. The reply control verifies the restored draft, the exact carrier recipients, and the original conversation. The photo controls cover a captioned group MMS and a direct photo without a caption.
 
-On the first MMS download, you can enable group replies or choose Download only. Glissend uses the optional Android phone-number permission to identify the receiving line and leave it out of replies. The number lookup stays on the device. A download with unverified group membership stays in the sender conversation. The two incoming-group controls exercise both choices with synthetic messages.
+On the first MMS download, you can enable group replies or choose Download only. Glissend uses the optional Android phone-number permission to identify the receiving line and leave it out of replies. The number lookup stays on the device. A download with unverified group membership stays in the sender conversation. For a direct MMS with usable address headers, the composer offers Send MMS to sender. The incoming controls exercise both group choices and the standalone direct reply with synthetic messages.
 
 ## License
 
