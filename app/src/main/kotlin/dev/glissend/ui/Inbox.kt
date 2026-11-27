@@ -39,6 +39,9 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,6 +60,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,6 +91,7 @@ internal data class TextMessage(
     val mms: Boolean = false,
     val downloadable: Boolean = false,
     val imageParts: List<Long> = emptyList(),
+    val locked: Boolean = false,
 )
 
 @Composable
@@ -111,6 +116,7 @@ internal fun Inbox(
     groupChoices: (suspend (Long) -> MmsGroupOptions?)? = null,
     chooseGroupNumber: ((Long, MmsGroupOptions) -> Unit)? = null,
     onDeleteConversation: (() -> Unit)? = null,
+    onDeleteMessage: ((TextMessage) -> Unit)? = null,
 ) {
     var searching by remember { mutableStateOf(false) }
     val localSearch = remember { TextFieldState() }
@@ -146,6 +152,7 @@ internal fun Inbox(
                         downloadMms,
                         groupChoices,
                         chooseGroupNumber,
+                        onDeleteMessage,
                     )
                 } else {
                     val filtered = remember(conversations, query) {
@@ -395,6 +402,7 @@ private fun Thread(
     downloadMms: ((Long) -> Unit)?,
     groupChoices: (suspend (Long) -> MmsGroupOptions?)?,
     chooseGroupNumber: ((Long, MmsGroupOptions) -> Unit)?,
+    onDeleteMessage: ((TextMessage) -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -409,7 +417,10 @@ private fun Thread(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start,
             ) {
-                Column(horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start) {
+                Column(
+                    Modifier.semantics { isTraversalGroup = true },
+                    horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start,
+                ) {
                     val shape = if (message.outgoing) RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp)
                     else RoundedCornerShape(20.dp, 20.dp, 20.dp, 5.dp)
                     SelectionContainer {
@@ -436,12 +447,32 @@ private fun Thread(
                             TextButton(onClick = { chooseGroupNumber(message.id, options) }) { Text("Set up group replies") }
                         }
                     }
-                    Text(
-                        message.status?.let { "${timeLabel(message.time)} · $it" } ?: timeLabel(message.time),
-                        Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
-                        color = colors.onSurfaceVariant,
-                        style = type.labelMedium,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val time = timeLabel(message.time)
+                        Text(
+                            message.status?.let { "$time · $it" } ?: time,
+                            Modifier.weight(1f, fill = false).padding(horizontal = 4.dp, vertical = 3.dp),
+                            color = colors.onSurfaceVariant,
+                            style = type.labelMedium,
+                        )
+                        if (!message.locked && onDeleteMessage != null) {
+                            var menu by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { menu = true }) {
+                                    Glyph(Symbol.More, "Message options", colors.onSurfaceVariant)
+                                }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Delete message") },
+                                        onClick = {
+                                            menu = false
+                                            onDeleteMessage(message)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

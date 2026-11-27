@@ -2,6 +2,8 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/emulator-sms-common.sh"
+mode=${2:-conversation}
+[[ $mode == conversation || $mode == --message ]]
 [[ $(device "$primary" shell su 0 id -u) == 0 ]]
 database=/data/user/0/com.android.providers.telephony/databases/mmssms.db
 sql() { device "$primary" shell su 0 sqlite3 "$database"; }
@@ -68,6 +70,94 @@ wait_for_text "$primary" "$incoming"
 tap_text "$primary" 'Text message'
 device "$primary" shell input text "$draft"
 device "$primary" shell input keyevent KEYCODE_BACK
+if [[ $mode == --message ]]; then
+  wait_for_counts() {
+    for _ in {1..12}; do
+      if [[ $(counts) == "$1" ]]; then return; fi
+      sleep 0.5
+    done
+    echo "Expected provider row counts $1" >&2
+    return 1
+  }
+  tap_message_options() {
+    local point
+    point=$(window "$primary" | python3 -c '
+import re, sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.stdin)
+parents = {child: node for node in root.iter() for child in node}
+for bubble in root.iter("node"):
+    if bubble.get("text") != sys.argv[1]:
+        continue
+    node = bubble
+    while node in parents:
+        node = parents[node]
+        options = [child for child in node.iter("node") if child.get("content-desc") == "Message options"]
+        if len(options) == 1:
+            left, top, right, bottom = map(int, re.findall(r"\d+", options[0].attrib["bounds"]))
+            print((left + right) // 2, (top + bottom) // 2)
+            raise SystemExit(0)
+        if options:
+            break
+raise SystemExit("Missing options on the selected message")
+' "$1")
+    device "$primary" shell input tap $point
+  }
+  tap_message_options "$body"
+  tap_text "$primary" 'Delete message'
+  wait_for_text "$primary" 'Delete this message?'
+  tap_text "$primary" Cancel
+  [[ $(counts) == 1:1:1:1:1:0 ]]
+  tap_message_options "$body"
+  tap_text "$primary" 'Delete message'
+  wait_for_text "$primary" 'Delete this message?'
+  sql <<SQL
+UPDATE sms SET locked = 1 WHERE thread_id = $thread AND body = '$body';
+SQL
+  tap_text "$primary" Delete
+  wait_for_text "$primary" 'Could not remove this message'
+  [[ $(counts) == 1:1:1:1:1:0 ]]
+  sql <<SQL
+UPDATE sms SET locked = 0 WHERE thread_id = $thread AND body = '$body';
+SQL
+  tap_text "$primary" Cancel
+  tap_message_options "$incoming"
+  tap_text "$primary" 'Delete message'
+  tap_text "$primary" Delete
+  wait_for_text "$primary" "$body"
+  wait_for_text "$primary" "$draft"
+  wait_for_counts 1:0:0:1:1:0
+  ! device "$primary" shell run-as "$app" test -f "$cached"
+  tap_message_options "$body"
+  tap_text "$primary" 'Delete message'
+  tap_text "$primary" Delete
+  wait_for_text "$primary" "$locked"
+  wait_for_text "$primary" "$draft"
+  wait_for_counts 0:0:0:1:1:0
+  device "$primary" emu sms send "$target" "$late" | tr -d '\r' | grep -qx OK
+  wait_for_text "$primary" "$late"
+  tap_message_options "$late"
+  tap_text "$primary" 'Delete message'
+  wait_for_text "$primary" 'Delete this message?'
+  replaced="${late}Replacement"
+  replacement=$(sql <<SQL
+.timeout 2500
+UPDATE sms SET date = date + 1000, body = '$replaced' WHERE thread_id = $thread AND body = '$late';
+SELECT _id FROM sms WHERE thread_id = $thread AND body = '$replaced';
+SQL
+  )
+  [[ $replacement =~ ^[1-9][0-9]*$ ]]
+  tap_text "$primary" Delete
+  wait_for_text "$primary" "$replaced"
+  [[ $(sql <<SQL
+SELECT COUNT(*) FROM sms WHERE _id = $replacement AND thread_id = $thread AND body = '$replaced';
+SQL
+  ) == 1 ]]
+  start "$primary"
+  tap_text "$primary" "$replaced"
+  wait_for_text "$primary" "$draft"
+  echo 'Verified individual SMS and MMS deletion, cancellation, preservation of locked and neighboring messages, and the draft after restart.'
+  exit 0
+fi
 tap_text "$primary" 'Delete conversation'
 wait_for_text "$primary" 'Delete this conversation?'
 tap_text "$primary" Cancel

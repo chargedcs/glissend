@@ -44,7 +44,7 @@ private data class PendingSend(val timestamp: Long, val token: String, val parts
 }
 
 internal data class SmsPage<T>(val items: List<T> = emptyList(), val hasOlder: Boolean = false)
-internal data class ConversationDeletion(val thread: Long, val sms: Set<Long>, val mms: Set<Long>)
+internal data class ConversationDeletion(val thread: Long, val sms: Map<Long, Long>, val mms: Map<Long, Long>)
 
 internal class SmsStore(private val context: Context) {
     private val provider = context.contentResolver
@@ -117,7 +117,7 @@ internal class SmsStore(private val context: Context) {
         if (!context.isDefaultSms()) return SmsPage()
         val items = provider.query(
             Sms.CONTENT_URI,
-            arrayOf(ID, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.READ),
+            arrayOf(ID, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.READ, Sms.LOCKED),
             "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} != ?",
             arrayOf(threadId.toString(), Sms.MESSAGE_TYPE_DRAFT.toString()),
             "${Sms.DATE} DESC, $ID DESC",
@@ -132,7 +132,10 @@ internal class SmsStore(private val context: Context) {
                         else -> null
                     }
                     val outgoing = type != Sms.MESSAGE_TYPE_INBOX
-                    add(TextMessage(rows.getLong(0), rows.getString(1).orEmpty(), rows.getLong(2), outgoing, status, !outgoing && rows.getInt(4) == 0))
+                    add(TextMessage(
+                        rows.getLong(0), rows.getString(1).orEmpty(), rows.getLong(2), outgoing, status,
+                        !outgoing && rows.getInt(4) == 0, locked = rows.getInt(5) != 0,
+                    ))
                 }
             }
         }.orEmpty()
@@ -162,28 +165,41 @@ internal class SmsStore(private val context: Context) {
 
     private val deletable = "${Sms.THREAD_ID} = ? AND (${Sms.LOCKED} = 0 OR ${Sms.LOCKED} IS NULL)"
 
-    private fun deletableRows(uri: Uri, thread: Long): Set<Long> = buildSet {
-        checkNotNull(provider.query(uri, arrayOf(ID), deletable, arrayOf(thread.toString()), null)).use {
-            while (it.moveToNext()) add(it.getLong(0))
+    private fun deletableRows(uri: Uri, thread: Long): Map<Long, Long> = buildMap {
+        checkNotNull(provider.query(uri, arrayOf(ID, Sms.DATE), deletable, arrayOf(thread.toString()), null)).use {
+            while (it.moveToNext()) put(it.getLong(0), it.getLong(1))
         }
     }
 
-    fun deleteConversation(snapshot: ConversationDeletion): Boolean = synchronized(messageWriteLock) {
+    fun deleteConversation(snapshot: ConversationDeletion): Boolean = deleteRows(snapshot, preserveProtected = true)
+
+    fun deleteMessage(thread: Long, message: TextMessage): Boolean {
+        val snapshot = if (message.mms) ConversationDeletion(thread, emptyMap(), mapOf(message.id to message.time / 1000))
+        else ConversationDeletion(thread, mapOf(message.id to message.time), emptyMap())
+        return deleteRows(snapshot, preserveProtected = false)
+    }
+
+    private fun deleteRows(snapshot: ConversationDeletion, preserveProtected: Boolean): Boolean = synchronized(messageWriteLock) {
         if (!context.isDefaultSms()) throw SecurityException()
         val thread = snapshot.thread
-        fun delete(uri: Uri, rows: Set<Long>, multimedia: Boolean): Boolean {
+        fun delete(uri: Uri, rows: Map<Long, Long>, multimedia: Boolean): Boolean {
             val removed = mutableSetOf<Long>()
             var remaining = false
-            for (batch in rows.chunked(200)) {
+            for (batch in rows.keys.chunked(200)) {
                 val byId = "$ID IN (${batch.joinToString(",") { "?" }})"
                 val ids = batch.map(Long::toString).toTypedArray()
-                provider.delete(uri, "$deletable AND $byId", arrayOf(thread.toString()) + ids)
+                val confirmedRows = batch.joinToString(" OR ") { "($ID = ? AND ${Sms.DATE} = ?)" }
+                val identity = batch.flatMap { listOf(it.toString(), rows.getValue(it).toString()) }
+                provider.delete(uri, "$deletable AND ($confirmedRows)", (listOf(thread.toString()) + identity).toTypedArray())
                 val surviving = buildSet {
-                    checkNotNull(provider.query(uri, arrayOf(ID, Sms.THREAD_ID, Sms.LOCKED), byId, ids, null))
+                    checkNotNull(provider.query(uri, arrayOf(ID, Sms.THREAD_ID, Sms.LOCKED, Sms.DATE), byId, ids, null))
                         .use { cursor ->
                             while (cursor.moveToNext()) {
-                                add(cursor.getLong(0))
-                                if (cursor.getLong(1) == thread && cursor.getInt(2) == 0) remaining = true
+                                val id = cursor.getLong(0)
+                                add(id)
+                                if (rows[id] == cursor.getLong(3) &&
+                                    (!preserveProtected || (cursor.getLong(1) == thread && cursor.getInt(2) == 0))
+                                ) remaining = true
                             }
                         }
                 }
