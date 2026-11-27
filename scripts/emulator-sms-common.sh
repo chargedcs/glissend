@@ -40,7 +40,10 @@ tap_text() {
 import re, sys, xml.etree.ElementTree as ET
 label = sys.argv[1]
 for node in ET.parse(sys.stdin).iter("node"):
-    if any(value == label or value.startswith(label + ",") for value in (node.get("text") or "", node.get("content-desc") or "")):
+    if node.get("resource-id") == label or any(
+        value == label or value.startswith(label + ",")
+        for value in (node.get("text") or "", node.get("content-desc") or "")
+    ):
         x, y, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
         print((x + right) // 2, (y + bottom) // 2)
         break

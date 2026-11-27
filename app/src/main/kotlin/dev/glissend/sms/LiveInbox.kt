@@ -1,9 +1,11 @@
 package dev.glissend.sms
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteException
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
@@ -22,8 +24,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,6 +97,28 @@ internal fun LiveInbox(
     var error by remember { mutableStateOf<String?>(null) }
     var editor by remember { mutableStateOf<ComposerFields?>(null) }
     var draftKey by remember { mutableStateOf<String?>(null) }
+    var downloadingRow by remember { mutableStateOf<Long?>(null) }
+    var permissionRow by rememberSaveable { mutableStateOf<Long?>(null) }
+    var explainPhoneNumber by rememberSaveable { mutableStateOf(false) }
+    val mmsChoices = remember(context) { context.getSharedPreferences("mms_choices", Context.MODE_PRIVATE) }
+    fun startDownload(id: Long) {
+        downloadingRow = id
+        context.sendBroadcast(Intent().setClassName(context, "dev.glissend.sms.MmsDownloadReceiver").putExtra("row", id))
+    }
+    val phoneNumberPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        permissionRow?.let(::startDownload)
+        permissionRow = null
+    }
+    fun openConversation(conversation: Conversation) {
+        error = null
+        downloadingRow = null
+        messages = SmsPage()
+        draftKey = conversation.replyDraftKey()
+        editor = draftKey?.let { drafts.open(it, conversation.address) }
+        selected = conversation
+        composing = false
+    }
+
     var pickerEditor by remember { mutableStateOf<ComposerFields?>(null) }
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val fields = pickerEditor
@@ -221,7 +247,7 @@ internal fun LiveInbox(
         }
     }
 
-    LaunchedEffect(selected?.id, lifecycle, threadLimit) {
+    LaunchedEffect(selected?.id, lifecycle, threadLimit, downloadingRow, sending) {
         val thread = selected?.id ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             store.changes().collectLatest {
@@ -239,6 +265,24 @@ internal fun LiveInbox(
                         loaded
                     }
                     messages = history
+                    val download = downloadingRow
+                    val current = history.items.firstOrNull { it.mms && it.id == download }
+                    if (download != null && current != null && !current.downloadable) downloadingRow = null
+                    if (!sending && download != null && current == null) {
+                        val group = withContext(Dispatchers.IO) { store.mmsConversationAfterDownload(download, thread) }
+                        if (group != null && selected?.id == thread && downloadingRow == download && !sending) {
+                            val fields = editor
+                            val key = draftKey
+                            if (fields == null || key == null ||
+                                drafts.save(key, fields.address.text.toString(), fields.body.text.toString(), fields.photo)
+                            ) {
+                                openConversation(group)
+                            } else {
+                                downloadingRow = null
+                                error = "Could not save the current draft. Open the group from Messages."
+                            }
+                        }
+                    }
                 } catch (_: SecurityException) {
                     messages = SmsPage()
                     roleMayHaveChanged()
@@ -256,7 +300,14 @@ internal fun LiveInbox(
         loadOlderConversations = if (conversations.hasOlder) { { conversationLimit += 60 } } else null,
         loadOlderMessages = if (messages.hasOlder) { { threadLimit += 100 } } else null,
         downloadMms = if (BuildConfig.DEBUG) { id ->
-            context.sendBroadcast(Intent().setClassName(context, "dev.glissend.sms.MmsDownloadReceiver").putExtra("row", id))
+            if (context.checkSelfPermission(Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
+                mmsChoices.getBoolean("asked_for_group_replies", false)
+            ) {
+                startDownload(id)
+            } else {
+                permissionRow = id
+                explainPhoneNumber = true
+            }
         } else null,
         selected = selected,
         composing = composing,
@@ -285,14 +336,7 @@ internal fun LiveInbox(
                 }
             }
         } else null,
-        onSelect = {
-            error = null
-            messages = SmsPage()
-            draftKey = it.replyDraftKey()
-            editor = draftKey?.let { key -> drafts.open(key, it.address) }
-            selected = it
-            composing = false
-        },
+        onSelect = ::openConversation,
         onCompose = {
             error = null
             draftKey = "new"
@@ -302,6 +346,7 @@ internal fun LiveInbox(
         onBack = {
             if (!sending) {
                 error = null
+                downloadingRow = null
                 val fields = editor
                 val key = draftKey
                 if (fields != null && key != null) {
@@ -350,6 +395,31 @@ internal fun LiveInbox(
             }
         },
     )
+    if (explainPhoneNumber) {
+        AlertDialog(
+            onDismissRequest = {
+                explainPhoneNumber = false
+                permissionRow = null
+            },
+            title = { Text("Enable group MMS replies?") },
+            text = { Text("Glissend uses your SIM number on this device to leave you out of group replies.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    explainPhoneNumber = false
+                    mmsChoices.edit().putBoolean("asked_for_group_replies", true).apply()
+                    phoneNumberPermission.launch(Manifest.permission.READ_PHONE_NUMBERS)
+                }) { Text("Enable group replies") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    explainPhoneNumber = false
+                    mmsChoices.edit().putBoolean("asked_for_group_replies", true).apply()
+                    permissionRow?.let(::startDownload)
+                    permissionRow = null
+                }) { Text("Download only") }
+            },
+        )
+    }
 }
 
 private fun Conversation.replyDraftKey(): String? = when {

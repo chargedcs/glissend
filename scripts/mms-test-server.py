@@ -13,6 +13,7 @@ from time import monotonic, sleep, time
 
 SENDER = "2025550193"
 PHONE = SENDER.encode("ascii") + b"/TYPE=PLMN\0"
+GROUP_MEMBERS = (b"+15551234567", b"2025550188", b"2025550187")
 ORIGINATOR = b"\x89" + bytes([len(PHONE) + 1]) + b"\x80" + PHONE
 MIME = "application/vnd.wap.mms-message"
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPw3rrsPwAFmwKmc2u4jQAAAABJRU5ErkJggg==")
@@ -77,9 +78,13 @@ class Mmsc(BaseHTTPRequestHandler):
         parts = b"\x01" + bytes([len(inbound_text)]) + b"\x83" + inbound_text
         if include_image:
             parts += b"\x01" + bytes([len(PIXEL)]) + b"\xa0" + PIXEL
+        recipients = b""
+        if sys.argv[1].startswith("--incoming-group"):
+            for field, number in zip((b"\x97", b"\x97", b"\x82"), GROUP_MEMBERS):
+                recipients += field + number + b"/TYPE=PLMN\0"
         retrieve = (
             b"\x8c\x84\x98" + inbound_id + b"-ack\0\x8d\x92\x85"
-            + long_integer(int(time())) + ORIGINATOR
+            + long_integer(int(time())) + ORIGINATOR + recipients
             + b"\x8b" + inbound_id + b"\0\x99\x80\x84\xa3"
             + bytes([2 if include_image else 1]) + parts
         )
@@ -131,9 +136,12 @@ class Mmsc(BaseHTTPRequestHandler):
             return
 
         message_id = outbound_id
-        if sys.argv[1] == "--reply" and b"Reply" + expected[0] in payload:
+        if sys.argv[1] in ("--reply", "--incoming-group") and b"Reply" + expected[0] in payload:
             recipients = re.findall(rb"([+0-9]+)/TYPE=PLMN\0", payload)
-            if sorted(recipients) != sorted(expected[1:]):
+            reply_recipients = expected[1:]
+            if sys.argv[1] == "--incoming-group":
+                reply_recipients = [*reply_recipients, SENDER.encode("ascii")]
+            if sorted(recipients) != sorted(reply_recipients):
                 self.send_error(400)
                 return
             message_id += b"-reply"
@@ -149,7 +157,7 @@ if __name__ == "__main__":
         sys.stdout.buffer.write(PIXEL)
     else:
         reject_first_download = sys.argv[1] == "--download"
-        include_image = sys.argv[1] in ("--download", "--role-loss")
+        include_image = sys.argv[1] in ("--download", "--role-loss") or sys.argv[1].startswith("--incoming-group")
         outbound_id, inbound_id, inbound_text, *expected = [item.encode("ascii") for item in sys.argv[2:]]
         with HTTPServer(("127.0.0.1", 0), Mmsc) as server:
             print(server.server_port, flush=True)
