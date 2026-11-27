@@ -58,6 +58,7 @@ import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
 import dev.glissend.ui.TextMessage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
@@ -111,6 +112,9 @@ internal fun LiveInbox(
     var groupSetup by remember { mutableStateOf<GroupSetup?>(null) }
     var groupSetupBusy by remember { mutableStateOf(false) }
     var groupSetupError by remember { mutableStateOf<String?>(null) }
+    var deleteTarget by remember { mutableStateOf<Conversation?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
     var permissionRow by rememberSaveable { mutableStateOf<Long?>(null) }
     var explainPhoneNumber by rememberSaveable { mutableStateOf(false) }
     val mmsChoices = remember(context) { context.getSharedPreferences("mms_choices", Context.MODE_PRIVATE) }
@@ -205,13 +209,13 @@ internal fun LiveInbox(
         error = null
     }
 
-    LaunchedEffect(editor, draftKey, sending) {
+    LaunchedEffect(editor, draftKey, sending, deleting) {
         val fields = editor ?: return@LaunchedEffect
         val key = draftKey ?: return@LaunchedEffect
-        if (sending) return@LaunchedEffect
+        if (sending || deleting) return@LaunchedEffect
         snapshotFlow { Triple(fields.address.text.toString(), fields.body.text.toString(), fields.photo) }
             .collect { (address, body, photo) ->
-                if (editor === fields && !sending && !drafts.save(key, address, body, photo)) {
+                if (editor === fields && !sending && !deleting && !drafts.save(key, address, body, photo)) {
                     error = "Could not save the draft."
                 }
             }
@@ -265,7 +269,7 @@ internal fun LiveInbox(
         }
     }
 
-    LaunchedEffect(selected?.id, lifecycle, threadLimit, downloadingRow, sending) {
+    LaunchedEffect(selected?.id, lifecycle, threadLimit, downloadingRow, sending, deleteTarget) {
         val thread = selected?.id ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             store.changes().collectLatest {
@@ -285,9 +289,9 @@ internal fun LiveInbox(
                     messages = history
                     val download = downloadingRow
                     val current = history.items.firstOrNull { it.mms && it.id == download }
-                    if (!sending && download != null && current?.downloadable != true) {
+                    if (!sending && deleteTarget == null && download != null && current?.downloadable != true) {
                         val conversation = withContext(Dispatchers.IO) { store.mmsConversationAfterDownload(download) }
-                        if (selected?.id != thread || downloadingRow != download || sending) return@collectLatest
+                        if (selected?.id != thread || downloadingRow != download || sending || deleteTarget != null) return@collectLatest
                         if (current != null || conversation != null) downloadingRow = null
                         if (conversation?.id == thread && conversation.mmsReplySubscription != null) {
                             if (selected?.address.isNullOrEmpty()) openConversation(conversation)
@@ -351,6 +355,12 @@ internal fun LiveInbox(
         selected = selected,
         composing = composing,
         sending = sending,
+        onDeleteConversation = if (selected != null && !sending) {
+            {
+                deleteTarget = selected
+                deleteError = null
+            }
+        } else null,
         error = error,
         composerFields = editor,
         pickRecipient = {
@@ -432,6 +442,83 @@ internal fun LiveInbox(
             }
         },
     )
+    deleteTarget?.let { target ->
+        var snapshot by remember(target.id) { mutableStateOf<ConversationDeletion?>(null) }
+        var historyDeleted by remember(target.id) { mutableStateOf(false) }
+        LaunchedEffect(target.id) {
+            try {
+                snapshot = withContext(Dispatchers.IO) { store.prepareConversationDeletion(target.id) }
+            } catch (_: SecurityException) {
+                roleMayHaveChanged()
+                deleteError = "Glissend needs to be the default SMS app."
+            } catch (canceled: CancellationException) {
+                throw canceled
+            } catch (_: RuntimeException) {
+                deleteError = "Could not read this conversation. Close the dialog and try again."
+            }
+        }
+        val dismiss = { if (!deleting) deleteTarget = null }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("Delete this conversation?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(target.title, style = MaterialTheme.typography.titleSmall)
+                    Text("Delete the current messages, attachments and draft from this device? Locked messages and new arrivals stay.")
+                    deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = snapshot != null && !deleting, onClick = {
+                    val rows = snapshot ?: return@TextButton
+                    val key = target.replyDraftKey() ?: target.unavailableReplyAddress.takeIf(String::isNotEmpty)?.let { "thread:$it" }
+                    val retryDraft = historyDeleted
+                    deleting = true
+                    deleteError = null
+                    scope.launch {
+                        try {
+                            val draftRemoved = withContext(Dispatchers.IO) {
+                                if (retryDraft || store.deleteConversation(rows)) key?.let(drafts::delete) ?: true
+                                else null
+                            }
+                            if (draftRemoved != null) {
+                                historyDeleted = true
+                                if (selected?.id == target.id) {
+                                    selected = null
+                                    messages = SmsPage()
+                                    editor = null
+                                    draftKey = null
+                                    downloadingRow = null
+                                    error = null
+                                }
+                                if (draftRemoved) deleteTarget = null
+                                else deleteError = "The draft could not be removed. You can retry."
+                            } else deleteError = "Android could not remove all selected messages or attachments. You can retry."
+                        } catch (_: SecurityException) {
+                            roleMayHaveChanged()
+                            deleteError = "Glissend needs to be the default SMS app."
+                        } catch (canceled: CancellationException) {
+                            throw canceled
+                        } catch (_: RuntimeException) {
+                            deleteError = "Android could not finish deleting the conversation."
+                        } finally {
+                            deleting = false
+                        }
+                    }
+                }) {
+                    Text(
+                        when {
+                            deleting -> "Deleting…"
+                            historyDeleted -> "Retry draft removal"
+                            else -> "Delete"
+                        },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = { TextButton(enabled = !deleting, onClick = dismiss) { Text("Cancel") } },
+        )
+    }
     groupSetup?.let { setup ->
         var ownNumber by remember(setup) { mutableStateOf<String?>(null) }
         val recipients = ownNumber?.let { setup.options.addresses.members(it, setup.options.country).sorted() }

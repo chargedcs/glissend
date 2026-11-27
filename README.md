@@ -30,6 +30,7 @@ scripts/smoke-ui.sh emulator-5554
 scripts/smoke-sms.sh emulator-5554
 scripts/smoke-drafts.sh emulator-5554
 scripts/smoke-contacts.sh emulator-5554
+bash scripts/smoke-delete.sh emulator-5554
 ```
 
 The UI demo uses fictional conversations and sends within app memory. The SMS test needs a disposable AVD whose name starts with `glissend-`. It tests default-role changes, receipt via the emulator console and submission via Android’s virtual modem. SMS role access is currently a debug preview while the MMS flow is in development. See [the implementation checklist](docs/project.md) for current SMS support and [the Liquid Glass research](docs/liquid-glass.md) for the renderer and design decisions.
@@ -40,6 +41,7 @@ For the MMS carrier control, use a separate disposable Android 13 default x86_64
 scripts/smoke-mms-carrier.sh emulator-5560
 scripts/smoke-mms-carrier.sh emulator-5560 --notice
 scripts/smoke-mms-carrier.sh emulator-5560 --download
+scripts/smoke-mms-carrier.sh emulator-5560 --delete-download
 scripts/smoke-mms-carrier.sh emulator-5560 --role-loss
 scripts/smoke-mms-carrier.sh emulator-5560 --send
 scripts/smoke-mms-carrier.sh emulator-5560 --send-reject
@@ -58,6 +60,8 @@ scripts/smoke-mms-images.sh emulator-5560
 This control temporarily changes the simulated carrier's MMS settings. It verifies a group send and a WAP-triggered download against a loopback-only server, checks Android's Sent and Inbox providers, and restores the original settings. The history smoke test then opens the resulting group message in Glissend. With the debug APK installed, the notice control verifies that Glissend keeps the incoming MMS available after a restart. The download controls exercise explicit retrieval, retry after an invalid carrier response, attachment integrity, and recovery after the SMS role changes. The send controls verify Glissend's group MMS from an Android share intent and from the new-message composer. The reply control verifies the restored draft, the exact carrier recipients, and the original conversation. The photo controls cover a captioned group MMS and a direct photo without a caption.
 
 On the first MMS download, you can enable group replies or choose Download only. Glissend can use optional Android phone-number access to identify the receiving line locally. If it cannot identify the line, use Set up group replies on the downloaded message, choose your number, and review the reply recipients before opening the group. This choice applies to the downloaded message. A direct MMS with usable address headers offers Send MMS to sender.
+
+The trash icon in an open conversation asks before removing the current unlocked SMS and MMS history, its attachments, and the draft from the device. Messages that arrive after the confirmation opens stay in the conversation, along with locked messages. Run the deletion checks on a disposable AVD with synthetic history.
 
 ## License
 
