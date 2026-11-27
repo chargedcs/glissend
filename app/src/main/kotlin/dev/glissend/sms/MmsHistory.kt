@@ -25,11 +25,6 @@ private const val CC = 130
 private const val TEXT = "text/plain"
 private const val SMIL = "application/smil"
 private val imageTypes = setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif")
-private val formattedPhone = Regex("[+0-9(). -]{2,40}")
-private val strippedPhone = Regex("\\+?[0-9]{2,20}")
-
-private fun phoneNumber(address: String): String? =
-    address.takeIf(formattedPhone::matches)?.let(PhoneNumberUtils::stripSeparators)?.takeIf(strippedPhone::matches)
 
 internal fun Context.mmsCountry(subscription: Int): String = runCatching {
     getSystemService(TelephonyManager::class.java).createForSubscriptionId(subscription).simCountryIso.uppercase()
@@ -144,7 +139,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
         )?.use { rows ->
             buildList<Pair<Int, String>> {
                 while (rows.moveToNext()) {
-                    val number = rows.getString(1)?.substringBefore("/TYPE=")?.trim()?.let(::phoneNumber) ?: return null
+                    val number = rows.getString(1)?.substringBefore("/TYPE=")?.trim()?.let(::dialablePhoneNumber) ?: return null
                     add(rows.getInt(0) to number)
                 }
             }
@@ -158,7 +153,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
             }
         }
         if (destinations.size !in 2..10) return null
-        val canonical = threadRecipients(listOf(thread))[thread]?.singleOrNull()?.let(::phoneNumber) ?: return null
+        val canonical = threadRecipients(listOf(thread))[thread]?.singleOrNull()?.let(::dialablePhoneNumber) ?: return null
         return MmsGroupOptions(MmsGroupAddresses(sender, destinations), subscription, country)
             .takeIf { sameMmsNumber(canonical, sender, country) }
     }
@@ -349,7 +344,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
         }
     }
 
-    private fun isPhoneRecipient(address: String): Boolean = phoneNumber(address) != null
+    private fun isPhoneRecipient(address: String): Boolean = dialablePhoneNumber(address) != null
 
     private fun participants(row: Row): List<String> = buildList {
         val types = if (row.outgoing) "$TO, $CC" else "$FROM, $TO, $CC"

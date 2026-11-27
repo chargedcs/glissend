@@ -14,6 +14,7 @@ import android.provider.Telephony.Mms
 import android.provider.Telephony.MmsSms
 import android.provider.Telephony.Sms
 import android.telephony.SmsManager
+import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionManager
 import java.util.UUID
 import java.io.File
@@ -26,6 +27,12 @@ import kotlinx.coroutines.flow.conflate
 internal fun Context.isDefaultSms(): Boolean = getSystemService(RoleManager::class.java)?.let {
     it.isRoleAvailable(RoleManager.ROLE_SMS) && it.isRoleHeld(RoleManager.ROLE_SMS)
 } == true
+
+private val formattedPhone = Regex("[+0-9(). -]{2,40}")
+private val strippedPhone = Regex("\\+?[0-9]{2,20}")
+
+internal fun dialablePhoneNumber(address: String): String? =
+    address.takeIf(formattedPhone::matches)?.let(PhoneNumberUtils::stripSeparators)?.takeIf(strippedPhone::matches)
 
 private val sendResultsLock = Any()
 internal val messageWriteLock = Any()
