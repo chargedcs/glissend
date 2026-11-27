@@ -1,6 +1,7 @@
 package dev.glissend.sms
 
 import android.content.ContentResolver
+import android.content.Context
 import android.content.ContentUris
 import android.content.ContentValues
 import android.net.Uri
@@ -9,18 +10,47 @@ import android.provider.Telephony.Mms
 import android.provider.Telephony.MmsSms
 import android.provider.Telephony.Threads
 import android.telephony.PhoneNumberUtils
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.TextMessage
 
 private const val SEND_REQUEST = 128
 private const val NOTIFICATION = 130
 private const val RETRIEVE_CONFIRMATION = 132
+private const val UNRESOLVED_GROUP = "${Mms.THREAD_ID} = ? AND ${Mms.MESSAGE_BOX} = ${Mms.MESSAGE_BOX_INBOX} AND ${Mms.MESSAGE_TYPE} = $RETRIEVE_CONFIRMATION"
 private const val FROM = 137
 private const val TO = 151
 private const val CC = 130
 private const val TEXT = "text/plain"
 private const val SMIL = "application/smil"
 private val imageTypes = setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif")
+private val formattedPhone = Regex("[+0-9(). -]{2,40}")
+private val strippedPhone = Regex("\\+?[0-9]{2,20}")
+
+private fun phoneNumber(address: String): String? =
+    address.takeIf(formattedPhone::matches)?.let(PhoneNumberUtils::stripSeparators)?.takeIf(strippedPhone::matches)
+
+internal fun Context.mmsCountry(subscription: Int): String = runCatching {
+    getSystemService(TelephonyManager::class.java).createForSubscriptionId(subscription).simCountryIso.uppercase()
+}.getOrDefault("")
+
+internal fun sameMmsNumber(first: String, second: String, country: String): Boolean =
+    first == second || PhoneNumberUtils.areSamePhoneNumber(first, second, country)
+
+internal data class MmsGroupAddresses(val sender: String, val destinations: Set<String>) {
+    fun members(self: String, country: String): Set<String> {
+        if (sameMmsNumber(sender, self, country) || destinations.none { sameMmsNumber(it, self, country) }) return emptySet()
+        return buildSet {
+            add(sender)
+            for (recipient in destinations) {
+                if (!sameMmsNumber(recipient, self, country) && none { sameMmsNumber(it, recipient, country) }) add(recipient)
+            }
+        }
+    }
+}
+
+internal data class MmsGroupOptions(val addresses: MmsGroupAddresses, val subscription: Int, val country: String)
 
 internal class MmsHistory(private val provider: ContentResolver) {
     private val partUri = Uri.withAppendedPath(Mms.CONTENT_URI, "part")
@@ -58,11 +88,16 @@ internal class MmsHistory(private val provider: ContentResolver) {
                 val members = recipients[row.thread].orEmpty()
                 val people = if (row.outgoing || members.isEmpty()) participants(row).ifEmpty { members } else members
                 val title = people.joinToString(", ").ifBlank { "Multimedia conversation" }
-                val directSubscription = members.singleOrNull()?.takeIf(::isPhoneRecipient)
-                    ?.let { directMmsSubscription(row, it) }
-                val replyAddress = members.takeIf { row.outgoing || it.size > 1 || directSubscription != null }
+                val replySubscription = if (members.size > 1) {
+                    incomingMms(row)?.second?.takeIf(SubscriptionManager::isValidSubscriptionId)
+                } else {
+                    members.singleOrNull()?.takeIf(::isPhoneRecipient)?.let { sender ->
+                        incomingMms(row)?.takeIf { isDirectRecipient(it.first, sender) }?.second
+                    }
+                }
+                val replyAddress = members.takeIf { row.outgoing || it.size > 1 || replySubscription != null }
                     ?.takeIf { it.all(::isPhoneRecipient) }?.sorted()?.joinToString(", ").orEmpty()
-                Conversation(row.thread, replyAddress, title, entry.body, row.time, row.thread in unread, directSubscription)
+                Conversation(row.thread, replyAddress, title, entry.body, row.time, row.thread in unread, replySubscription)
             },
             entries.size > limit,
         )
@@ -71,15 +106,66 @@ internal class MmsHistory(private val provider: ContentResolver) {
     fun conversationAfterDownload(id: Long): Conversation? =
         conversationPage(read(1, id = id).filter { !it.row.pending && !it.row.outgoing }, 1).items.firstOrNull()
 
-    private fun directMmsSubscription(row: Row, sender: String): Int? {
+    fun resolveGroup(context: Context, id: Long, thread: Long, options: MmsGroupOptions, self: String): Conversation? {
+        if (unresolvedGroup(context, id, thread) != options) return null
+        val (addresses, subscription, country) = options
+        if (self !in addresses.destinations) return null
+        val row = ContentUris.withAppendedId(Mms.CONTENT_URI, id)
+        val members = addresses.members(self, country)
+        if (members.size !in 2..10) return null
+        val group = Threads.getOrCreateThreadId(context, members)
+        if (group == thread) return null
+        val preview = conversationAfterDownload(id) ?: return null
+        val changed = provider.update(
+            row,
+            ContentValues().apply { put(Mms.THREAD_ID, group) },
+            "$UNRESOLVED_GROUP AND ${Mms.SUBSCRIPTION_ID} = ?",
+            arrayOf(thread.toString(), subscription.toString()),
+        )
+        val recipients = members.sorted().joinToString(", ")
+        return preview.copy(id = group, address = recipients, title = recipients, mmsReplySubscription = subscription)
+            .takeIf { changed == 1 }
+    }
+
+    fun unresolvedGroup(context: Context, id: Long, thread: Long): MmsGroupOptions? {
+        val row = ContentUris.withAppendedId(Mms.CONTENT_URI, id)
+        val subscription = provider.query(row, arrayOf(Mms.SUBSCRIPTION_ID), UNRESOLVED_GROUP, arrayOf(thread.toString()), null)
+            ?.use { if (it.moveToFirst()) it.getInt(0) else null } ?: return null
+        if (!SubscriptionManager.isValidSubscriptionId(subscription)) return null
+        val country = context.mmsCountry(subscription)
+        val uri = Uri.withAppendedPath(row, "addr")
+        val addresses = provider.query(
+            uri, arrayOf(Mms.Addr.TYPE, Mms.Addr.ADDRESS), "${Mms.Addr.TYPE} IN ($FROM, $TO, $CC)", null, null,
+        )?.use { rows ->
+            buildList<Pair<Int, String>> {
+                while (rows.moveToNext()) {
+                    val number = rows.getString(1)?.substringBefore("/TYPE=")?.trim()?.let(::phoneNumber) ?: return null
+                    add(rows.getInt(0) to number)
+                }
+            }
+        } ?: return null
+        val sender = addresses.filter { it.first == FROM }.map { it.second }.distinct().singleOrNull() ?: return null
+        val destinations = buildSet {
+            for ((type, number) in addresses) {
+                if (type != FROM && !sameMmsNumber(sender, number, country) &&
+                    none { sameMmsNumber(it, number, country) }
+                ) add(number)
+            }
+        }
+        if (destinations.size !in 2..10) return null
+        val canonical = threadRecipients(listOf(thread))[thread]?.singleOrNull()?.let(::phoneNumber) ?: return null
+        return MmsGroupOptions(MmsGroupAddresses(sender, destinations), subscription, country)
+            .takeIf { sameMmsNumber(canonical, sender, country) }
+    }
+
+    private fun incomingMms(row: Row): Pair<Long, Int>? {
         if (row.pending) return null
-        val (id, subscription) = if (!row.outgoing) row.id to row.subscription else provider.query(
+        return if (!row.outgoing) row.id to row.subscription else provider.query(
             Mms.Inbox.CONTENT_URI, arrayOf(ID, Mms.SUBSCRIPTION_ID),
             "${Mms.THREAD_ID} = ? AND ${Mms.MESSAGE_TYPE} = ?",
             arrayOf(row.thread.toString(), RETRIEVE_CONFIRMATION.toString()),
             "${Mms.DATE} DESC, $ID DESC",
-        )?.use { if (it.moveToFirst()) it.getLong(0) to it.getInt(1) else null } ?: return null
-        return subscription.takeIf { isDirectRecipient(id, sender) }
+        )?.use { if (it.moveToFirst()) it.getLong(0) to it.getInt(1) else null }
     }
 
     private fun isDirectRecipient(id: Long, sender: String): Boolean {
@@ -256,10 +342,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
         }
     }
 
-    private fun isPhoneRecipient(address: String): Boolean {
-        val number = address.filter { it == '+' || it in '0'..'9' }
-        return address.matches(Regex("[+0-9(). -]{2,40}")) && number.matches(Regex("\\+?[0-9]{2,20}"))
-    }
+    private fun isPhoneRecipient(address: String): Boolean = phoneNumber(address) != null
 
     private fun participants(row: Row): List<String> = buildList {
         val types = if (row.outgoing) "$TO, $CC" else "$FROM, $TO, $CC"

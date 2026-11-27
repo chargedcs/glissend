@@ -14,6 +14,8 @@ from time import monotonic, sleep, time
 SENDER = "2025550193"
 DIRECT_SENDER = "2025550178"
 DOWNLOAD_ONLY_SENDER = "2025550179"
+MANUAL_GROUP_SENDER = "2025550177"
+CONFLICT_NOTICE_SENDER = "2025550176"
 GROUP_MEMBERS = (b"+15551234567", b"2025550188", b"2025550187")
 MIME = "application/vnd.wap.mms-message"
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPw3rrsPwAFmwKmc2u4jQAAAABJRU5ErkJggg==")
@@ -38,6 +40,10 @@ def sender_for(mode):
         return DIRECT_SENDER
     if mode == "--incoming-group-download-only":
         return DOWNLOAD_ONLY_SENDER
+    if mode == "--incoming-group-manual":
+        return MANUAL_GROUP_SENDER
+    if mode == "--incoming-group-conflict":
+        return CONFLICT_NOTICE_SENDER
     return SENDER
 
 
@@ -99,7 +105,9 @@ class Mmsc(BaseHTTPRequestHandler):
             recipients = b"\x97" + GROUP_MEMBERS[0] + b"/TYPE=PLMN\0"
         retrieve = (
             b"\x8c\x84\x98" + inbound_id + b"-ack\0\x8d\x92\x85"
-            + long_integer(int(time())) + originator(sender_for(sys.argv[1])) + recipients
+            + long_integer(int(time()))
+            + originator(SENDER if sys.argv[1] == "--incoming-group-conflict" else sender_for(sys.argv[1]))
+            + recipients
             + b"\x8b" + inbound_id + b"\0\x99\x80\x84\xa3"
             + bytes([2 if include_image else 1]) + parts
         )
@@ -152,11 +160,11 @@ class Mmsc(BaseHTTPRequestHandler):
             return
 
         message_id = outbound_id
-        if sys.argv[1] in ("--reply", "--incoming-group", "--incoming-direct") and b"Reply" + expected[0] in payload:
+        if sys.argv[1] in ("--reply", "--incoming-group", "--incoming-group-manual", "--incoming-direct") and b"Reply" + expected[0] in payload:
             recipients = re.findall(rb"([+0-9]+)/TYPE=PLMN\0", payload)
             reply_recipients = expected[1:]
-            if sys.argv[1] == "--incoming-group":
-                reply_recipients = [*reply_recipients, SENDER.encode("ascii")]
+            if sys.argv[1].startswith("--incoming-group"):
+                reply_recipients = [*reply_recipients, sender_for(sys.argv[1]).encode("ascii")]
             elif direct_reply:
                 reply_recipients = [DIRECT_SENDER.encode("ascii")]
             if sorted(recipients) != sorted(reply_recipients):

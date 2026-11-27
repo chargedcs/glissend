@@ -14,18 +14,25 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -63,6 +71,8 @@ internal data class ComposeRequest(
     val validation: String? = null,
     val forceMms: Boolean = false,
 )
+
+private data class GroupSetup(val row: Long, val thread: Long, val options: MmsGroupOptions)
 
 @Composable
 internal fun LiveInbox(
@@ -98,6 +108,9 @@ internal fun LiveInbox(
     var editor by remember { mutableStateOf<ComposerFields?>(null) }
     var draftKey by remember { mutableStateOf<String?>(null) }
     var downloadingRow by remember { mutableStateOf<Long?>(null) }
+    var groupSetup by remember { mutableStateOf<GroupSetup?>(null) }
+    var groupSetupBusy by remember { mutableStateOf(false) }
+    var groupSetupError by remember { mutableStateOf<String?>(null) }
     var permissionRow by rememberSaveable { mutableStateOf<Long?>(null) }
     var explainPhoneNumber by rememberSaveable { mutableStateOf(false) }
     val mmsChoices = remember(context) { context.getSharedPreferences("mms_choices", Context.MODE_PRIVATE) }
@@ -117,6 +130,11 @@ internal fun LiveInbox(
         editor = draftKey?.let { drafts.open(it, conversation.address) }
         selected = conversation
         composing = false
+    }
+    fun saveOpenDraft(): Boolean {
+        val fields = editor ?: return true
+        val key = draftKey ?: return true
+        return drafts.save(key, fields.address.text.toString(), fields.body.text.toString(), fields.photo)
     }
 
     var pickerEditor by remember { mutableStateOf<ComposerFields?>(null) }
@@ -271,14 +289,10 @@ internal fun LiveInbox(
                         val conversation = withContext(Dispatchers.IO) { store.mmsConversationAfterDownload(download) }
                         if (selected?.id != thread || downloadingRow != download || sending) return@collectLatest
                         if (current != null || conversation != null) downloadingRow = null
-                        if (conversation?.id == thread && conversation.directMmsSubscription != null) {
+                        if (conversation?.id == thread && conversation.mmsReplySubscription != null) {
                             if (selected?.address.isNullOrEmpty()) openConversation(conversation)
                         } else if (conversation != null && conversation.id != thread) {
-                            val fields = editor
-                            val key = draftKey
-                            if (fields == null || key == null ||
-                                drafts.save(key, fields.address.text.toString(), fields.body.text.toString(), fields.photo)
-                            ) {
+                            if (saveOpenDraft()) {
                                 openConversation(conversation)
                             } else {
                                 downloadingRow = null
@@ -296,6 +310,21 @@ internal fun LiveInbox(
         }
     }
 
+    val currentThread = selected?.takeUnless { ',' in it.address }?.id
+    val groupChoices = remember(store, currentThread) {
+        currentThread?.takeIf { BuildConfig.DEBUG }?.let { thread ->
+            val load: suspend (Long) -> MmsGroupOptions? = { row ->
+                try {
+                    withContext(Dispatchers.IO) { store.mmsGroupChoices(row, thread) }
+                } catch (_: SecurityException) {
+                    null
+                } catch (_: SQLiteException) {
+                    null
+                }
+            }
+            load
+        }
+    }
     Inbox(
         conversations = conversations.items,
         messages = messages.items,
@@ -312,6 +341,13 @@ internal fun LiveInbox(
                 explainPhoneNumber = true
             }
         } else null,
+        groupChoices = groupChoices,
+        chooseGroupNumber = { id, choices ->
+            if (currentThread != null && !sending && !groupSetupBusy) {
+                groupSetup = GroupSetup(id, currentThread, choices)
+                groupSetupError = null
+            }
+        },
         selected = selected,
         composing = composing,
         sending = sending,
@@ -350,11 +386,7 @@ internal fun LiveInbox(
             if (!sending) {
                 error = null
                 downloadingRow = null
-                val fields = editor
-                val key = draftKey
-                if (fields != null && key != null) {
-                    drafts.save(key, fields.address.text.toString(), fields.body.text.toString(), fields.photo)
-                }
+                saveOpenDraft()
                 selected = null
                 composing = false
                 editor = null
@@ -371,7 +403,7 @@ internal fun LiveInbox(
                 scope.launch {
                     try {
                         val photo = editor?.photo
-                        val replySubscription = selected?.directMmsSubscription
+                        val replySubscription = selected?.mmsReplySubscription
                         val useMms = replySubscription != null || editor?.forceMms == true || ',' in address || photo != null
                         val sent = withContext(Dispatchers.IO) {
                             if (useMms) MmsSend.send(context, address, body, photo, replyThread, replySubscription)
@@ -381,7 +413,7 @@ internal fun LiveInbox(
                         draftKey = sent.replyDraftKey()
                         editor = draftKey?.let { drafts.open(it, sent.address) }
                         if (sent.id != selected?.id) messages = SmsPage()
-                        selected = sent.copy(directMmsSubscription = replySubscription)
+                        selected = sent.copy(mmsReplySubscription = replySubscription)
                         composing = false
                     } catch (failure: IllegalArgumentException) {
                         error = failure.message ?: "Check the recipient and try again."
@@ -400,6 +432,74 @@ internal fun LiveInbox(
             }
         },
     )
+    groupSetup?.let { setup ->
+        var ownNumber by remember(setup) { mutableStateOf<String?>(null) }
+        val recipients = ownNumber?.let { setup.options.addresses.members(it, setup.options.country).sorted() }
+        val choices = remember(setup) { setup.options.addresses.destinations.sorted() }
+        val dismiss = { if (!groupSetupBusy) groupSetup = null }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("Which number is yours?") },
+            text = {
+                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                    Text("Select the receiving number to leave it out of this message’s group replies.")
+                    Column(Modifier.selectableGroup()) {
+                        for (number in choices) {
+                            val chosen = number == ownNumber
+                            Row(
+                                Modifier.fillMaxWidth().selectable(
+                                    selected = chosen,
+                                    enabled = !groupSetupBusy,
+                                    role = Role.RadioButton,
+                                    onClick = { ownNumber = number },
+                                ).padding(vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = chosen, onClick = null, modifier = Modifier.padding(end = 12.dp))
+                                Text(number)
+                            }
+                        }
+                    }
+                    if (!recipients.isNullOrEmpty()) {
+                        Text("Reply recipients", style = MaterialTheme.typography.labelMedium)
+                        Text(recipients.joinToString(", "))
+                    }
+                    groupSetupError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = (recipients?.size ?: 0) in 2..10 && !groupSetupBusy, onClick = {
+                    val number = ownNumber ?: return@TextButton
+                    if (!saveOpenDraft()) {
+                        groupSetupError = "Could not save the current draft."
+                        return@TextButton
+                    }
+                    groupSetupBusy = true
+                    groupSetupError = null
+                    scope.launch {
+                        try {
+                            val group = withContext(Dispatchers.IO) {
+                                store.resolveMmsGroup(setup.row, setup.thread, setup.options, number)
+                            }
+                            if (group == null) groupSetupError = "Could not open this group. Check the number you selected."
+                            else {
+                                groupSetup = null
+                                if (selected?.id == setup.thread) openConversation(group)
+                            }
+                        } catch (_: SecurityException) {
+                            roleMayHaveChanged()
+                            groupSetupError = "Glissend needs to be the default SMS app."
+                        } catch (_: SQLiteException) {
+                            groupSetupError = "Could not save this group in Android messages."
+                        } finally {
+                            groupSetupBusy = false
+                        }
+                    }
+                }) { Text("Open group") }
+            },
+            dismissButton = { TextButton(enabled = !groupSetupBusy, onClick = dismiss) { Text("Cancel") } },
+        )
+    }
     if (explainPhoneNumber) {
         AlertDialog(
             onDismissRequest = {
