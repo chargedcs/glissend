@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { smsRoleChanges.collect { refreshRole() } }
         val demo = BuildConfig.DEMO_ALLOWED && intent.getBooleanExtra("demo", false)
         val role = getSystemService(RoleManager::class.java)
-        val available = BuildConfig.DEBUG && role?.isRoleAvailable(RoleManager.ROLE_SMS) == true
+        val available = role?.isRoleAvailable(RoleManager.ROLE_SMS) == true
         setContent {
             GlissendTheme {
                 if (demo) LocalInbox()
@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshRole() {
-        val assigned = BuildConfig.DEBUG && isDefaultSms()
+        val assigned = isDefaultSms()
         if (defaultSms && !assigned) {
             composeRequest = null
             notificationTarget = null

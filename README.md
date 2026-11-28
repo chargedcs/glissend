@@ -38,7 +38,7 @@ bash scripts/smoke-delete.sh emulator-5554
 bash scripts/smoke-delete.sh emulator-5554 --message
 ```
 
-The UI demo uses fictional conversations and sends within app memory. Its large-text check runs at 320 dp and 200% text size, then restores the emulator's display settings. The UI and SMS tests use a disposable AVD whose name starts with `glissend-`. The SMS test covers default-role changes, receipt via the emulator console and submission via Android’s virtual modem. SMS role access is currently a debug preview while the MMS flow is in development. See [the implementation checklist](docs/project.md) for current SMS support and [the Liquid Glass research](docs/liquid-glass.md) for the renderer and design decisions.
+The debug demo uses fictional conversations and sends within app memory. Its large-text check runs at 320 dp and 200% text size, then restores the emulator's display settings. The UI and SMS tests use a disposable AVD whose name starts with `glissend-`. The SMS test covers default-role changes, receipt via the emulator console and submission via Android’s virtual modem. Debug and release builds support Android's SMS role. See [the implementation checklist](docs/project.md) and [the Liquid Glass research](docs/liquid-glass.md).
 
 Use Contact names at the top of the inbox to show names from Android Contacts. This starts off even when Android grants Contacts access with the SMS role. Glissend reads names for visible conversations, keeps them in memory, and shows the phone number beneath the name in one-to-one conversations. The system recipient picker is available independently.
 
@@ -69,7 +69,7 @@ scripts/smoke-mms-history.sh emulator-5560
 scripts/smoke-mms-images.sh emulator-5560
 ```
 
-This control temporarily changes the simulated carrier's MMS settings. It verifies a group send and a WAP-triggered download against a loopback-only server, checks Android's Sent and Inbox providers, and restores the original settings. The history smoke test then opens the resulting group message in Glissend. With the debug APK installed, the notice control verifies that Glissend keeps the incoming MMS available after a restart. The download controls exercise explicit retrieval, retry after an invalid carrier response, attachment integrity, and recovery after the SMS role changes. The send controls verify Glissend's group MMS from an Android share intent and from the new-message composer. The reply control verifies the restored draft, the exact carrier recipients, and the original conversation. The photo controls cover a captioned group MMS and a direct photo without a caption.
+This control temporarily changes the simulated carrier's MMS settings. It verifies a group send and a WAP-triggered download against a loopback-only server, checks Android's Sent and Inbox providers, and restores the original settings. The history smoke test then opens the resulting group message in Glissend. With Glissend installed, the notice control verifies that the app keeps the incoming MMS available after a restart. The download controls exercise explicit retrieval, retry after an invalid carrier response, attachment integrity, and recovery after the SMS role changes. The send controls verify Glissend's group MMS from an Android share intent and from the new-message composer. The reply control verifies the restored draft, the exact carrier recipients, and the original conversation. The photo controls cover a captioned group MMS and a direct photo without a caption.
 
 On the first MMS download, you can enable group replies or choose Download only. Glissend can use optional Android phone-number access to identify the receiving line locally. If it cannot identify the line, use Set up group replies on the downloaded message, choose your number, and review the reply recipients before opening the group. This choice applies to the downloaded message. A direct MMS with usable address headers offers Send MMS to sender.
 
@@ -77,6 +77,27 @@ The trash icon in an open conversation asks before removing the current unlocked
 
 To remove one unlocked message, open its three-dot menu, choose Delete message, and confirm the preview. Other messages and the draft stay in the conversation.
 
+## Release build
+
+From the repository's Nix shell, assemble and inspect the unsigned APK.
+
+```sh
+./gradlew :app:assembleRelease :app:lintRelease
+bash scripts/verify-release.sh
+```
+
+For a disposable emulator with the debug build already installed, you can sign the release APK with the checkout's development key. Use a separately managed signing key for distribution.
+
+```sh
+sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
+mkdir -p work
+"$sdk_tools/apksigner" sign --ks "$ANDROID_USER_HOME/debug.keystore" \
+  --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+  --out work/glissend-release-emulator.apk app/build/outputs/apk/release/app-release-unsigned.apk
+"$sdk_tools/apksigner" verify work/glissend-release-emulator.apk
+adb -s emulator-5554 install -r work/glissend-release-emulator.apk
+```
+
 ## License
 
-Apache-2.0. The bundled Inter font has its own [SIL Open Font License](docs/inter-OFL.txt).
+Glissend is licensed under [Apache 2.0](LICENSE). The APK includes the [Inter SIL Open Font License](app/src/main/assets/licenses/Inter-OFL.txt) and the [AOSP and Haze notices](app/src/main/assets/licenses/Third-party.txt).

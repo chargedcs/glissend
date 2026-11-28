@@ -293,7 +293,7 @@ if [[ $mode != stock ]]; then
     device "$primary" shell am force-stop "$app"
     device "$primary" shell pm revoke "$app" android.permission.READ_PHONE_NUMBERS
     device "$primary" shell dumpsys package "$app" | grep -F 'android.permission.READ_PHONE_NUMBERS: granted=false'
-    device "$primary" shell run-as "$app" rm -f shared_prefs/mms_choices.xml
+    device "$primary" shell su 0 rm -f "/data/user/0/$app/shared_prefs/mms_choices.xml"
   fi
   start "$primary"
 fi
@@ -359,10 +359,10 @@ SQL
     device "$primary" shell cmd role add-role-holder --user 0 "$role" "$stock"
     touch "$scratch/allow-response"
     for _ in {1..15}; do
-      if device "$primary" shell run-as "$app" cat shared_prefs/mms_downloads.xml 2>/dev/null | grep -Fq '|ready'; then break; fi
+      if device "$primary" shell su 0 cat "/data/user/0/$app/shared_prefs/mms_downloads.xml" 2>/dev/null | grep -Fq '|ready'; then break; fi
       sleep 0.3
     done
-    device "$primary" shell run-as "$app" cat shared_prefs/mms_downloads.xml | grep -Fq '|ready'
+    device "$primary" shell su 0 cat "/data/user/0/$app/shared_prefs/mms_downloads.xml" | grep -Fq '|ready'
     device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
     start "$primary"
     tap_text "$primary" 'Multimedia message available'

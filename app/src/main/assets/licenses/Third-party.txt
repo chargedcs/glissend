@@ -1,0 +1,17 @@
+The Glissend MMS codec includes code from the Android Open Source Project.
+Original source files carry these notices:
+
+Copyright (C) 2007 Esmertec AG.
+Copyright (C) 2007-2008 Esmertec AG.
+
+Glissend includes modified versions of these files under the Apache License,
+Version 2.0, included as Apache-2.0.txt.
+
+Upstream revision: 1c37e9ef69ea9e3768e0c70423fc72383abc2226
+Source: https://android.googlesource.com/platform/frameworks/base/+/1c37e9ef69ea9e3768e0c70423fc72383abc2226/telephony/common/com/google/android/mms
+
+Haze Glass 2.1.0
+Copyright 2024 Chris Banes
+
+Licensed under the Apache License, Version 2.0, included as Apache-2.0.txt.
+Source: https://github.com/chrisbanes/haze/tree/2.1.0
