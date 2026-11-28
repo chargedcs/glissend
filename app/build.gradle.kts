@@ -23,6 +23,11 @@ android {
         debug {
             buildConfigField("boolean", "DEMO_ALLOWED", "true")
         }
+        release {
+            optimization {
+                enable = true
+            }
+        }
     }
 
     buildFeatures {
