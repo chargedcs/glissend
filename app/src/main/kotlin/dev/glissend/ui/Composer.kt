@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal class ComposerFields(
@@ -52,6 +53,7 @@ internal fun Composer(
     error: String?,
     pickRecipient: (() -> Unit)?,
     pickPhoto: (() -> Unit)?,
+    compact: Boolean,
     onSend: (String, String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -77,6 +79,7 @@ internal fun Composer(
                     address, "Recipient number",
                     Modifier.weight(1f).padding(horizontal = 4.dp),
                     keyboardType = KeyboardType.Phone, singleLine = true, enabled = !sending,
+                    placeholder = if (compact) "Number" else "Recipient number",
                 )
                 if (pickRecipient != null) {
                     Box(
@@ -115,7 +118,10 @@ internal fun Composer(
             ) {
                 Glyph(Symbol.Photo, "Attach photo", colors.primary)
             }
-            Field(body, "Text message", Modifier.weight(1f).padding(start = 4.dp), enabled = !sending)
+            Field(
+                body, "Text message", Modifier.weight(1f).padding(start = 4.dp), enabled = !sending,
+                placeholder = if (compact) "Message" else "Text message",
+            )
             Box(
                 Modifier.size(48.dp).clip(CircleShape)
                     .background(colors.primary.copy(alpha = if (canSend) 1f else 0.3f))
@@ -147,6 +153,7 @@ internal fun Field(
     keyboardType: KeyboardType = KeyboardType.Text,
     singleLine: Boolean = false,
     enabled: Boolean = true,
+    placeholder: String = hint,
 ) {
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
@@ -160,7 +167,10 @@ internal fun Field(
         cursorBrush = SolidColor(colors.primary),
         decorator = { input ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (state.text.isEmpty()) Text(hint, color = colors.onSurfaceVariant, style = style)
+                if (state.text.isEmpty()) Text(
+                    placeholder, color = colors.onSurfaceVariant, style = style,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
                 input()
             }
         },

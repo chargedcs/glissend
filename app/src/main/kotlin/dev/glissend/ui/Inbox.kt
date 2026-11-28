@@ -47,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
@@ -58,6 +59,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -129,6 +133,9 @@ internal fun Inbox(
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val density = LocalDensity.current
+    val compact = LocalConfiguration.current.screenWidthDp.dp <=
+        with(density) { type.bodyLarge.fontSize.toDp() * 20 }
 
     BackHandler(threadOpen || searching) {
         if (threadOpen) onBack() else {
@@ -138,6 +145,7 @@ internal fun Inbox(
     }
 
     key(selected?.id) {
+        var headerHeight by remember { mutableIntStateOf(0) }
         val haze = rememberHazeState()
         val input = remember(haze) {
             HazeInput.Sources(state = haze, retention = HazeSourceRetention.ClearWhenUnavailable)
@@ -150,7 +158,7 @@ internal fun Inbox(
                     Thread(
                         messages,
                         Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
-                        topInset + 163.dp,
+                        maxOf(topInset + 90.dp, with(density) { headerHeight.toDp() } + 16.dp),
                         loadOlderMessages,
                         downloadMms,
                         groupChoices,
@@ -197,7 +205,7 @@ internal fun Inbox(
                             )
                         }
                         items(filtered, key = { it.id }) { conversation ->
-                            ConversationRow(conversation, conversation.displayTitle(contactNames)) { onSelect(conversation) }
+                            ConversationRow(conversation, conversation.displayTitle(contactNames), compact) { onSelect(conversation) }
                             Spacer(Modifier.height(5.dp))
                         }
                         if (loadOlderConversations != null) item {
@@ -215,7 +223,8 @@ internal fun Inbox(
             )
             Column(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 17.dp),
+                    .padding(start = 24.dp, end = 24.dp, top = 17.dp)
+                    .onSizeChanged { headerHeight = it.height },
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (threadOpen) {
@@ -240,7 +249,7 @@ internal fun Inbox(
                                 displayTitle,
                                 color = colors.onBackground,
                                 style = type.headlineSmall,
-                                maxLines = 1,
+                                maxLines = if (compact) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.semantics { heading() },
                             )
@@ -277,7 +286,7 @@ internal fun Inbox(
                 GlassSurface(
                     input = input,
                     modifier = Modifier.fillMaxWidth(),
-                    tint = colors.surface.copy(alpha = 0.34f),
+                    tint = colors.surface.copy(alpha = if (compact) 0.48f else 0.34f),
                     shape = RoundedCornerShape(29.dp),
                 ) {
                     AnimatedContent(
@@ -293,7 +302,7 @@ internal fun Inbox(
                         label = "Composer",
                     ) { mode ->
                         when (mode) {
-                            2 -> Composer(selected, composerFields, sending, error, pickRecipient, pickPhoto, onSend)
+                            2 -> Composer(selected, composerFields, sending, error, pickRecipient, pickPhoto, compact, onSend)
                             1 -> Row(
                                 Modifier.fillMaxWidth().padding(start = 17.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -302,6 +311,7 @@ internal fun Inbox(
                                 Field(
                                     queryState, "Search conversations",
                                     Modifier.weight(1f).padding(start = 10.dp), singleLine = true,
+                                    placeholder = if (compact) "Search" else "Search conversations",
                                 )
                                 Box(
                                     Modifier.size(48.dp).clip(CircleShape).clickable {
@@ -316,21 +326,32 @@ internal fun Inbox(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(
-                                    Modifier.weight(1f).sizeIn(minHeight = 49.dp).clip(GlassPill)
-                                        .clickable { searching = true }.padding(horizontal = 13.dp),
+                                    (if (compact) Modifier.width(48.dp) else Modifier.weight(1f))
+                                        .sizeIn(minHeight = 49.dp).clip(GlassPill).clickable { searching = true }
+                                        .padding(horizontal = 13.dp),
+                                    horizontalArrangement = if (compact) Arrangement.Center else Arrangement.Start,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Glyph(Symbol.Search, null, colors.onSurfaceVariant)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text("Search", style = type.bodyLarge, color = colors.onSurfaceVariant)
+                                    Glyph(Symbol.Search, if (compact) "Search" else null, colors.onSurfaceVariant)
+                                    if (!compact) {
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("Search", style = type.bodyLarge, color = colors.onSurfaceVariant, maxLines = 1)
+                                    }
                                 }
-                                GlassSurface(input, tint = colors.primary.copy(alpha = 0.22f), onClick = onCompose) {
+                                GlassSurface(
+                                    input,
+                                    modifier = if (compact) Modifier.weight(1f) else Modifier,
+                                    tint = colors.primary.copy(alpha = 0.22f),
+                                    onClick = onCompose,
+                                ) {
                                     Row(
-                                        Modifier.padding(horizontal = 15.dp),
+                                        Modifier.padding(horizontal = if (compact) 10.dp else 15.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Glyph(Symbol.Compose, null, colors.primary)
-                                        Spacer(Modifier.width(8.dp))
+                                        if (!compact) {
+                                            Glyph(Symbol.Compose, null, colors.primary)
+                                            Spacer(Modifier.width(8.dp))
+                                        }
                                         Text("New message", style = type.titleMedium, color = colors.onBackground)
                                     }
                                 }
@@ -368,7 +389,7 @@ private fun Atmosphere(modifier: Modifier) {
 }
 
 @Composable
-private fun ConversationRow(conversation: Conversation, title: String, onClick: () -> Unit) {
+private fun ConversationRow(conversation: Conversation, title: String, compact: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val avatarKey = conversation.address.ifEmpty { conversation.title }
@@ -399,17 +420,29 @@ private fun ConversationRow(conversation: Conversation, title: String, onClick: 
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = colors.onBackground, style = type.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(conversation.preview, color = colors.onSurfaceVariant, style = type.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val lines = if (compact) 2 else 1
+            Text(title, color = colors.onBackground, style = type.titleMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
+            Text(conversation.preview, color = colors.onSurfaceVariant, style = type.bodyMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
+            if (compact) Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { ConversationTime(conversation) }
         }
-        Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(timeLabel(conversation.time), color = colors.onSurfaceVariant, style = type.labelMedium, maxLines = 1)
-            if (conversation.unread) {
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.size(7.dp).clip(CircleShape).background(colors.primary).semantics { contentDescription = "Unread" })
+        if (!compact) {
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ConversationTime(conversation)
             }
         }
+    }
+}
+
+@Composable
+private fun ConversationTime(conversation: Conversation) {
+    val colors = MaterialTheme.colorScheme
+    Text(timeLabel(conversation.time), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    if (conversation.unread) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(colors.primary).semantics { contentDescription = "Unread" })
     }
 }
 
@@ -438,7 +471,7 @@ private fun Thread(
     LazyColumn(
         modifier,
         reverseLayout = true,
-        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = headerHeight - 73.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = headerHeight, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(messages, key = { if (it.mms) -it.id else it.id }) { message ->
