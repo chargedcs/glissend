@@ -100,7 +100,6 @@ internal fun LiveInbox(
     val drafts = remember(context) { Drafts(context) }
     val searchField = remember { TextFieldState() }
     val query = searchField.text.toString().trim()
-    var conversations by remember(query) { mutableStateOf(SmsPage<Conversation>()) }
     var messages by remember { mutableStateOf(SmsPage<TextMessage>()) }
     var conversationLimit by remember(query) { mutableIntStateOf(60) }
     var selected by remember { mutableStateOf<Conversation?>(null) }
@@ -136,6 +135,8 @@ internal fun LiveInbox(
         else contactsDenied = true
     }
     val contactNames = rememberContactNames(showContactNames && canReadContacts, context.contentResolver)
+    val contactSearch = contactNames.takeIf { foreground && query.isNotBlank() }
+    var conversations by remember(query, contactSearch) { mutableStateOf(SmsPage<Conversation>()) }
     LaunchedEffect(foreground, canReadContacts) {
         if (foreground && !canReadContacts && showContactNames) setContactNames(false)
     }
@@ -274,12 +275,13 @@ internal fun LiveInbox(
         }
     }
 
-    LaunchedEffect(store, lifecycle, query, conversationLimit) {
+    LaunchedEffect(store, lifecycle, query, conversationLimit, contactSearch) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (query.isNotEmpty()) delay(140)
+            val contacts = contactSearch?.search(query)
             store.changes().collectLatest {
                 try {
-                    conversations = withContext(Dispatchers.IO) { store.conversations(conversationLimit, query) }
+                    conversations = withContext(Dispatchers.IO) { store.conversations(conversationLimit, query, contacts) }
                 } catch (_: SecurityException) {
                     conversations = SmsPage()
                     roleMayHaveChanged()
@@ -484,7 +486,7 @@ internal fun LiveInbox(
                     when {
                         contactsDenied -> "Allow Contacts in Android settings to show names."
                         namesVisible -> "Glissend looks up names on this device. Hide them to show phone numbers again."
-                        else -> "Glissend can look up names for conversations on this device."
+                        else -> "Show and search contact names from Android Contacts on this device."
                     }
                 )
             },

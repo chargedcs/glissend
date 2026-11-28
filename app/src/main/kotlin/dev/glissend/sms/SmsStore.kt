@@ -21,6 +21,8 @@ import java.io.File
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.TextMessage
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 
@@ -69,30 +71,39 @@ internal class SmsStore(private val context: Context) {
         awaitClose { provider.unregisterContentObserver(observer) }
     }.conflate()
 
-    fun conversations(limit: Int, query: String): SmsPage<Conversation> {
+    suspend fun conversations(limit: Int, query: String, contacts: ContactNumberMatches? = null): SmsPage<Conversation> {
         if (!context.isDefaultSms()) return SmsPage()
+        val contactThreads = if (contacts != null && !contacts.isEmpty) mms.contactThreads(contacts) else emptySet()
         val threads = linkedMapOf<Long, Conversation>()
         val draft = Sms.MESSAGE_TYPE_DRAFT.toString()
-        val selection = if (query.isBlank()) "${Sms.TYPE} != ?"
-        else "${Sms.TYPE} != ? AND (INSTR(LOWER(${Sms.BODY}), LOWER(?)) > 0 OR INSTR(${Sms.ADDRESS}, ?) > 0)"
-        val args = if (query.isBlank()) arrayOf(draft) else arrayOf(draft, query, query)
-
-        provider.query(
-            Sms.CONTENT_URI,
-            arrayOf(Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE),
-            selection,
-            args,
-            "${Sms.DATE} DESC, $ID DESC",
-        )?.use { rows ->
-            while (threads.size <= limit && rows.moveToNext()) {
-                val id = rows.getLong(0)
-                if (id in threads) continue
-                val address = rows.getString(1)?.takeIf(String::isNotBlank) ?: continue
-                threads[id] = Conversation(id, address, address, rows.getString(2).orEmpty(), rows.getLong(3))
+        val active = coroutineContext
+        fun collect(selection: String, args: Array<String>) {
+            val found = mutableSetOf<Long>()
+            provider.query(
+                Sms.CONTENT_URI, arrayOf(Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE),
+                selection, args, "${Sms.DATE} DESC, $ID DESC",
+            )?.use { rows ->
+                while (found.size <= limit && rows.moveToNext()) {
+                    active.ensureActive()
+                    val id = rows.getLong(0)
+                    val address = rows.getString(1)?.takeIf(String::isNotBlank) ?: continue
+                    if (!found.add(id)) continue
+                    val time = rows.getLong(3)
+                    if (threads[id]?.time?.let { it > time } == true) continue
+                    threads[id] = Conversation(id, address, address, rows.getString(2).orEmpty(), time)
+                }
             }
         }
-
-        val visible = threads.values.take(limit)
+        if (query.isBlank()) collect("${Sms.TYPE} != ?", arrayOf(draft))
+        else collect(
+            "${Sms.TYPE} != ? AND (INSTR(LOWER(${Sms.BODY}), LOWER(?)) > 0 OR INSTR(${Sms.ADDRESS}, ?) > 0)",
+            arrayOf(draft, query, query),
+        )
+        for (batch in contactThreads.chunked(200)) {
+            val placeholders = batch.joinToString(",") { "?" }
+            collect("${Sms.TYPE} != ? AND ${Sms.THREAD_ID} IN ($placeholders)", arrayOf(draft) + batch.map(Long::toString))
+        }
+        val visible = threads.values.sortedByDescending(Conversation::time).take(limit)
         val unread = buildSet {
             for (chunk in visible.chunked(200)) {
                 val placeholders = chunk.joinToString(",") { "?" }
@@ -108,7 +119,7 @@ internal class SmsStore(private val context: Context) {
             }
         }
         val sms = visible.map { if (it.id in unread) it.copy(unread = true) else it }
-        val multimedia = mms.conversations(limit, query)
+        val multimedia = mms.conversations(limit, query, contactThreads)
         val combined = (sms + multimedia.items).groupBy(Conversation::id).values.map { entries ->
             val latest = entries.maxBy(Conversation::time)
             latest.copy(
