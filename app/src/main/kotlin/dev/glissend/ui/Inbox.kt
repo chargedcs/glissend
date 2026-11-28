@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -292,7 +293,8 @@ internal fun Inbox(
                     AnimatedContent(
                         targetState = when { threadOpen -> 2; searching -> 1; else -> 0 },
                         transitionSpec = {
-                            (fadeIn() togetherWith fadeOut()).using(
+                            (fadeIn(tween(durationMillis = 145, delayMillis = 70)) togetherWith
+                                fadeOut(tween(durationMillis = 85))).using(
                                 SizeTransform(clip = false) { _, _ ->
                                     spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium)
                                 },
@@ -307,11 +309,12 @@ internal fun Inbox(
                                 Modifier.fillMaxWidth().padding(start = 17.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Glyph(Symbol.Search, null, colors.onSurfaceVariant)
+                                Glyph(Symbol.Search, null, colors.onSurface)
                                 Field(
                                     queryState, "Search conversations",
                                     Modifier.weight(1f).padding(start = 10.dp), singleLine = true,
                                     placeholder = if (compact) "Search" else "Search conversations",
+                                    placeholderColor = colors.onSurface,
                                 )
                                 Box(
                                     Modifier.size(48.dp).clip(CircleShape).clickable {
@@ -332,10 +335,10 @@ internal fun Inbox(
                                     horizontalArrangement = if (compact) Arrangement.Center else Arrangement.Start,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Glyph(Symbol.Search, if (compact) "Search" else null, colors.onSurfaceVariant)
+                                    Glyph(Symbol.Search, if (compact) "Search" else null, colors.onSurface)
                                     if (!compact) {
                                         Spacer(Modifier.width(10.dp))
-                                        Text("Search", style = type.bodyLarge, color = colors.onSurfaceVariant, maxLines = 1)
+                                        Text("Search", style = type.bodyLarge, color = colors.onSurface, maxLines = 1)
                                     }
                                 }
                                 GlassSurface(

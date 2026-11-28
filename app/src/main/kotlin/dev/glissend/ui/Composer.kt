@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -154,6 +155,7 @@ internal fun Field(
     singleLine: Boolean = false,
     enabled: Boolean = true,
     placeholder: String = hint,
+    placeholderColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
@@ -168,7 +170,7 @@ internal fun Field(
         decorator = { input ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (state.text.isEmpty()) Text(
-                    placeholder, color = colors.onSurfaceVariant, style = style,
+                    placeholder, color = placeholderColor, style = style,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 input()
