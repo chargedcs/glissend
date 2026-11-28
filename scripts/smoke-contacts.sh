@@ -3,12 +3,12 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/emulator-sms-common.sh"
 mode=${2:-picker}
-[[ $mode == picker || $mode == --names ]]
+[[ $mode == picker || $mode == --names || $mode == --search ]]
 
 device "$primary" shell wm dismiss-keyguard
 fixture="GlissendContact$(date +%s)"
 number=2025550189
-if [[ $mode == --names ]]; then
+if [[ $mode != picker ]]; then
   fixture=GlissendLocalFixture
   number=2025550144
 fi
@@ -30,11 +30,14 @@ fi
 device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
 device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 start "$primary"
-if [[ $mode == --names ]]; then
+if [[ $mode != picker ]]; then
   contact_id=$(fixture_id)
   [[ $contact_id =~ ^[1-9][0-9]*$ ]]
   renamed="${fixture}Updated"
   restore_name=false
+  seed=
+  database=/data/user/0/com.android.providers.telephony/databases/mmssms.db
+  sql() { device "$primary" shell su 0 sqlite3 "$database"; }
   rename_fixture() {
     device "$primary" shell "su 0 content update --uri content://com.android.contacts/data \
       --bind data1:s:$2 --bind data2:s:$2 \
@@ -43,6 +46,21 @@ if [[ $mode == --names ]]; then
   cleanup_names() {
     local status=$?
     if $restore_name; then rename_fixture "$renamed" "$fixture" || status=1; fi
+    if [[ -n $seed ]]; then
+      sql <<SQL || status=1
+.timeout 2500
+BEGIN IMMEDIATE;
+CREATE TEMP TABLE fixture_threads AS
+  SELECT DISTINCT thread_id AS id FROM sms WHERE body = '$seed'
+  UNION SELECT thread_id FROM pdu WHERE m_id = '$seed';
+DELETE FROM sms WHERE body = '$seed';
+DELETE FROM pdu WHERE m_id = '$seed';
+DELETE FROM threads WHERE _id IN (SELECT id FROM fixture_threads)
+  AND _id NOT IN (SELECT thread_id FROM sms UNION SELECT thread_id FROM pdu);
+DELETE FROM canonical_addresses WHERE address LIKE '$seed%';
+COMMIT;
+SQL
+    fi
     device "$primary" shell cmd role add-role-holder --user 0 "$role" com.android.messaging || status=1
     exit "$status"
   }
@@ -61,6 +79,62 @@ if [[ $mode == --names ]]; then
   tap_text "$primary" 'Show contact names'
   allow=com.android.permissioncontroller:id/permission_allow_button
   wait_for_text "$primary" "$fixture"
+  if [[ $mode == --search ]]; then
+    seed="GlissendSearch$(date +%s)"
+    groupBody="Group$seed"
+    seeded=$(sql <<SQL
+.timeout 2500
+BEGIN IMMEDIATE;
+WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 62)
+INSERT INTO canonical_addresses (address) SELECT '$seed' || n FROM numbers;
+INSERT INTO threads (recipient_ids)
+SELECT CAST(_id AS TEXT) FROM canonical_addresses WHERE address LIKE '$seed%';
+INSERT INTO sms (thread_id, address, body, type, date, read, seen)
+SELECT threads._id, ca.address, '$seed', 1, (SELECT date + 1000 FROM sms WHERE body = '$body'), 1, 1
+FROM threads JOIN canonical_addresses ca ON threads.recipient_ids = CAST(ca._id AS TEXT)
+WHERE ca.address LIKE '$seed%';
+INSERT INTO canonical_addresses (address)
+SELECT '+12025550144' WHERE NOT EXISTS (SELECT 1 FROM canonical_addresses WHERE address = '+12025550144');
+INSERT INTO canonical_addresses (address)
+SELECT '2025550145' WHERE NOT EXISTS (SELECT 1 FROM canonical_addresses WHERE address = '2025550145');
+INSERT INTO threads (recipient_ids)
+SELECT group_concat(_id, ' ') FROM
+  (SELECT DISTINCT _id FROM canonical_addresses WHERE address IN ('+12025550144', '2025550145') ORDER BY _id);
+INSERT INTO pdu (thread_id, msg_box, m_type, m_id, date, read, seen)
+VALUES (last_insert_rowid(), 1, 132, '$seed', (SELECT date / 1000 FROM sms WHERE body = '$body') - 1, 1, 1);
+INSERT INTO part (mid, ct, text, seq) VALUES (last_insert_rowid(), 'text/plain', '$groupBody', 0);
+COMMIT;
+SELECT COUNT(*) FROM sms WHERE body = '$seed';
+SQL
+    )
+    [[ $seeded == 62 ]]
+    start "$primary"
+    ui=$(window "$primary")
+    [[ $ui != *"$body"* && $ui != *"$groupBody"* ]]
+    search() {
+      tap_text "$primary" Search
+      tap_text "$primary" 'Search conversations'
+      device "$primary" shell input text "$1"
+    }
+    search glissendlocalfix
+    wait_for_text "$primary" "$body"
+    wait_for_text "$primary" "$groupBody"
+    tap_text "$primary" 'Close search'
+    tap_text "$primary" 'Contact names'
+    tap_text "$primary" 'Hide contact names'
+    search glissendlocalfix
+    wait_for_text "$primary" 'No matching conversations'
+    ui=$(window "$primary")
+    [[ $ui != *"$body"* && $ui != *"$groupBody"* ]]
+    tap_text "$primary" 'Close search'
+    search "$body"
+    wait_for_text "$primary" "$body"
+    tap_text "$primary" 'Close search'
+    search "$number"
+    wait_for_text "$primary" "$body"
+    printf '%s\n' 'Verified opt-in contact search finds an older SMS thread and an MMS group, and text and number search work with names off.'
+    exit 0
+  fi
   tap_text "$primary" "$body"
   wait_for_text "$primary" "$fixture"
   wait_for_text "$primary" "$number"

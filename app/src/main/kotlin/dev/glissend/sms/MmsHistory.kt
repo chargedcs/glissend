@@ -14,6 +14,9 @@ import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.TextMessage
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 
 private const val SEND_REQUEST = 128
 private const val NOTIFICATION = 130
@@ -69,8 +72,31 @@ internal class MmsHistory(private val provider: ContentResolver) {
         }
     }
 
-    fun conversations(limit: Int, query: String): SmsPage<Conversation> =
-        conversationPage(read(limit, query = query), limit)
+    suspend fun conversations(limit: Int, query: String, contactThreads: Set<Long>): SmsPage<Conversation> =
+        conversationPage(read(limit, query = query, contactThreads = contactThreads, job = coroutineContext[Job]), limit)
+
+    suspend fun contactThreads(numbers: ContactNumberMatches): Set<Long> {
+        val job = coroutineContext
+        val addresses = Uri.withAppendedPath(MmsSms.CONTENT_URI, "canonical-addresses")
+        val members = buildSet {
+            provider.query(addresses, arrayOf(ID, "address"), null, null, null)?.use { rows ->
+                while (rows.moveToNext()) {
+                    job.ensureActive()
+                    if (rows.getString(1)?.let(numbers::contains) == true) add(rows.getLong(0))
+                }
+            }
+        }
+        if (members.isEmpty()) return emptySet()
+        val threads = Threads.CONTENT_URI.buildUpon().appendQueryParameter("simple", "true").build()
+        return buildSet {
+            provider.query(threads, arrayOf(ID, Threads.RECIPIENT_IDS), null, null, null)?.use { rows ->
+                while (rows.moveToNext()) {
+                    job.ensureActive()
+                    if (rows.getString(1)?.split(' ')?.any { it.toLongOrNull() in members } == true) add(rows.getLong(0))
+                }
+            }
+        }
+    }
 
     private fun conversationPage(entries: List<Entry>, limit: Int): SmsPage<Conversation> {
         val visible = entries.take(limit)
@@ -243,7 +269,10 @@ internal class MmsHistory(private val provider: ContentResolver) {
         )
     }
 
-    private fun read(limit: Int, thread: Long? = null, query: String = "", id: Long? = null): List<Entry> = buildList {
+    private fun read(
+        limit: Int, thread: Long? = null, query: String = "", id: Long? = null, contactThreads: Set<Long> = emptySet(),
+        job: Job? = null,
+    ): List<Entry> = buildList {
         val selection = "${Mms.MESSAGE_BOX} != ${Mms.MESSAGE_BOX_DRAFTS} AND " +
             "${Mms.MESSAGE_TYPE} IN ($SEND_REQUEST, $NOTIFICATION, $RETRIEVE_CONFIRMATION)"
         val seenThreads = mutableSetOf<Long>()
@@ -256,8 +285,10 @@ internal class MmsHistory(private val provider: ContentResolver) {
             "${Mms.DATE} DESC, $ID DESC",
         )?.use { cursor ->
             while (size <= limit) {
+                job?.ensureActive()
                 val batch = buildList {
                     while (size < 32 && cursor.moveToNext()) {
+                        job?.ensureActive()
                         val box = cursor.getInt(3)
                         val threadId = cursor.getLong(1)
                         if (thread == null && (threadId in seenThreads || threadId == 0L)) continue
@@ -274,7 +305,9 @@ internal class MmsHistory(private val provider: ContentResolver) {
                 if (batch.isEmpty()) break
                 val entries = parts(if (thread == null && query.isBlank()) batch.distinctBy(Row::thread) else batch)
                 for (entry in entries) {
-                    if (query.isNotBlank() && !entry.text.contains(query, ignoreCase = true)) continue
+                    if (query.isNotBlank() && entry.row.thread !in contactThreads &&
+                        !entry.text.contains(query, ignoreCase = true)
+                    ) continue
                     if (thread == null && !seenThreads.add(entry.row.thread)) continue
                     add(entry)
                     if (size > limit) break

@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteException
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.PhoneLookup
 import android.telephony.PhoneNumberUtils
 import android.util.LruCache
@@ -47,6 +48,29 @@ internal fun rememberContactNames(
 internal class ContactNames(private val resolver: ContentResolver, private val country: String) {
     private val cache = LruCache<String, String>(256)
 
+    suspend fun search(query: String): ContactNumberMatches = withContext(Dispatchers.IO) {
+        val uri = Phone.CONTENT_FILTER_URI.buildUpon().appendPath(query)
+            .appendQueryParameter(ContactsContract.DIRECTORY_PARAM_KEY, ContactsContract.Directory.DEFAULT.toString())
+            .appendQueryParameter(Phone.SEARCH_DISPLAY_NAME_KEY, "1")
+            .appendQueryParameter(Phone.SEARCH_PHONE_NUMBER_KEY, "0")
+            .build()
+        val numbers = try {
+            buildSet {
+                resolver.query(uri, arrayOf(Phone.NUMBER), null, null, null)?.use { rows ->
+                    while (rows.moveToNext()) {
+                        ensureActive()
+                        rows.getString(0)?.let(::dialablePhoneNumber)?.let(::add)
+                    }
+                }
+            }
+        } catch (_: SecurityException) {
+            emptySet()
+        } catch (_: SQLiteException) {
+            emptySet()
+        }
+        ContactNumberMatches(numbers, country)
+    }
+
     suspend fun title(conversation: Conversation): String = withContext(Dispatchers.IO) {
         val addresses = conversation.address.ifEmpty { conversation.unavailableReplyAddress }
             .split(',').map(String::trim).filter(String::isNotEmpty)
@@ -60,6 +84,19 @@ internal class ContactNames(private val resolver: ContentResolver, private val c
         }
         if (found) names.joinToString(", ") else ""
     }
+}
+
+internal class ContactNumberMatches(private val dialed: Set<String>, private val country: String) {
+    val isEmpty: Boolean get() = dialed.isEmpty()
+    private val international = dialed.mapNotNullTo(mutableSetOf(), ::international)
+
+    fun contains(address: String): Boolean {
+        val number = dialablePhoneNumber(address) ?: return false
+        return number in dialed || international(number) in international
+    }
+
+    private fun international(number: String): String? =
+        PhoneNumberUtils.formatNumberToE164(number, country)
 }
 
 private fun lookupName(resolver: ContentResolver, number: String, country: String): String = try {
