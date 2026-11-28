@@ -27,6 +27,7 @@ Run from the development shell with the emulator booted.
 ```sh
 adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
 scripts/smoke-ui.sh emulator-5554
+scripts/smoke-ui.sh emulator-5554 --large-text
 scripts/smoke-sms.sh emulator-5554
 bash scripts/smoke-notifications.sh emulator-5554
 scripts/smoke-drafts.sh emulator-5554
@@ -37,7 +38,7 @@ bash scripts/smoke-delete.sh emulator-5554
 bash scripts/smoke-delete.sh emulator-5554 --message
 ```
 
-The UI demo uses fictional conversations and sends within app memory. The SMS test needs a disposable AVD whose name starts with `glissend-`. It tests default-role changes, receipt via the emulator console and submission via Android’s virtual modem. SMS role access is currently a debug preview while the MMS flow is in development. See [the implementation checklist](docs/project.md) for current SMS support and [the Liquid Glass research](docs/liquid-glass.md) for the renderer and design decisions.
+The UI demo uses fictional conversations and sends within app memory. Its large-text check runs at 320 dp and 200% text size, then restores the emulator's display settings. The UI and SMS tests use a disposable AVD whose name starts with `glissend-`. The SMS test covers default-role changes, receipt via the emulator console and submission via Android’s virtual modem. SMS role access is currently a debug preview while the MMS flow is in development. See [the implementation checklist](docs/project.md) for current SMS support and [the Liquid Glass research](docs/liquid-glass.md) for the renderer and design decisions.
 
 Use Contact names at the top of the inbox to show names from Android Contacts. This starts off even when Android grants Contacts access with the SMS role. Glissend reads names for visible conversations, keeps them in memory, and shows the phone number beneath the name in one-to-one conversations. The system recipient picker is available independently.
 
