@@ -6,7 +6,8 @@ Glissend pairs glissando with send. It is a proposed one-word app name and has n
 - [x] Build an Android 13+ Kotlin and Compose app with a pinned Nix shell and isolated Android Emulator. Confirm AGP and Android SDK compatibility, assemble and lint.
 - [x] Build original light/dark inbox, conversation and composer chrome using Inter, live edge refraction, touch response and a spring-sized composer. Exercise scrolling, enlarged type and zero animation scale in the emulator.
 - [x] Keep inbox, search, and SMS composition usable in a 320 dp viewport at 200% text size.
-- [ ] Finish frame-by-frame optical comparisons, contrast across scrolling backdrops, and repeated performance measurements on a release build.
+- [x] Measure startup, inbox scrolling, and composer motion on a signed release. Shrink unused code and resources.
+- [ ] Finish frame-by-frame optical comparisons and contrast checks across scrolling backdrops.
 - [x] Exercise SMS-role absence, assignment and removal on a disposable emulator. Read inbox/thread history from the system provider on a worker and clear sensitive presentation state when the role is lost.
 - [x] Receive and persist an inbound SMS from the emulator console. Submit single-part and multipart outbound SMS and reconcile the saved row from every modem callback.
 - [x] Search full SMS history by message text or address. Load conversations in groups of 60 and thread history in groups of 100. Verify a failed virtual-radio submission remains visible.
@@ -107,3 +108,17 @@ To repeat on the disposable Android 13 AVD, set Glissend as the default SMS app 
 The signed non-debuggable release build passed Android 16's SMS-role consent, `scripts/smoke-sms.sh`, and `bash scripts/smoke-notifications.sh`. Sending the debug demo launch extra still showed the release role gate. Android 13 passed the carrier fixture modes `--download`, `--send`, `--incoming-group`, `--role-loss`, `--send-photo-only`, and `--notice-tap`. They cover notice deduplication, retry, persisted image bytes, group recipients and subscription, interrupted-download recovery, a picker rotation, and private navigation without an automatic fetch. With no active Android network, the release cold-started and opened a saved MMS on Android 13, and searched for and opened a stored SMS conversation on Android 16.
 
 Both builds and lint variants passed offline. `bash scripts/verify-release.sh` rejects the old APK without SMS-role entry points and accepts the new release. The APK signature and 16 KiB alignment checks passed, and a forced offline rebuild produced an identical unsigned APK. These checks use the pinned Nix toolchain and the repository development signing key on disposable emulators. [Release build instructions](../README.md#release-build)
+
+Android's release optimizer reduced the signed APK from 27.34 MB to 3.17 MB, an 88.4% reduction. The paired test used the same Android 16 emulator, the Radeon RX 7600 host OpenGL renderer, and a synthetic inbox. Both builds used profile-guided compilation. Each sample took five process-cold launches, eight swipes, and four composer open and close cycles. [Android app optimization](https://developer.android.com/topic/performance/app-optimization/customize-which-resources-to-keep) · [Android frame metrics](https://developer.android.com/tools/dumpsys)
+
+| Measurement | Previous release | Optimized release |
+| --- | ---: | ---: |
+| Median initial display | 136 ms | 132 ms |
+| Inbox scroll P95 | 16 ms | 18 ms |
+| Inbox scroll janky frames | 9 of 192 | 5 of 196 |
+| Composer transition P95 | 16 ms | 16 ms |
+| Composer transition janky frames | 8 of 176 | 8 of 176 |
+
+The timing sample shows similar startup and rendering on this host. The software-rendered baseline was substantially slower. These are emulator measurements. [Repeat the release measurement](../README.md#release-build)
+
+The optimized signed release passed SMS and private notification tests on Android 16 and the Android 13 carrier fixtures `--download`, `--send-photo-only`, and `--notice-tap`. Release lint, APK signing, 16 KiB alignment, and the permission and license check passed. A forced offline rebuild of the optimized unsigned APK matched byte for byte.

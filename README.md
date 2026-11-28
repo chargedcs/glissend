@@ -98,6 +98,12 @@ mkdir -p work
 adb -s emulator-5554 install -r work/glissend-release-emulator.apk
 ```
 
+To measure startup and frames, use a disposable Android 16 AVD in its default portrait layout with a scrollable synthetic inbox. Use the emulator's host GPU for a hardware-rendered sample.
+
+```sh
+bash scripts/measure-release.sh emulator-5554 work/glissend-release-emulator.apk
+```
+
 ## License
 
 Glissend is licensed under [Apache 2.0](LICENSE). The APK includes the [Inter SIL Open Font License](app/src/main/assets/licenses/Inter-OFL.txt) and the [AOSP and Haze notices](app/src/main/assets/licenses/Third-party.txt).
