@@ -69,12 +69,13 @@ private fun saveNotification(context: Context, intent: Intent): Boolean {
     )?.use { if (it.moveToFirst()) return true }
 
     val thread = Threads.getOrCreateThreadId(context, address)
+    val time = System.currentTimeMillis() / 1000L
     val row = provider.insert(
         Mms.Inbox.CONTENT_URI,
         ContentValues().apply {
             put(Mms.THREAD_ID, thread)
             put(Mms.MESSAGE_TYPE, PduHeaders.MESSAGE_TYPE_NOTIFICATION_IND)
-            put(Mms.DATE, System.currentTimeMillis() / 1000L)
+            put(Mms.DATE, time)
             put(Mms.CONTENT_LOCATION, location)
             put(Mms.TRANSACTION_ID, transaction)
             put(Mms.SUBSCRIPTION_ID, subscription)
@@ -97,6 +98,6 @@ private fun saveNotification(context: Context, intent: Intent): Boolean {
         throw failure
     }
     val id = ContentUris.parseId(row)
-    runCatching { notifyIncoming(context, id, multimedia = true) }
+    runCatching { notifyIncoming(context, NotificationTarget(id, time, multimedia = true)) }
     return true
 }

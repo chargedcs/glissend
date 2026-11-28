@@ -10,9 +10,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.IBinder
 import android.provider.Telephony.Sms
-import dev.glissend.MainActivity
 import dev.glissend.R
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -21,6 +21,28 @@ private val incomingQueue = Executors.newSingleThreadExecutor()
 private val outgoingQueue = Executors.newSingleThreadExecutor()
 internal val smsRoleChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 private const val CONTACT_CHANNEL = "incoming_sms"
+internal const val NOTIFICATION_ACTIVITY = ".OpenNotification"
+private const val NOTIFICATION_SCHEME = "glissend-incoming"
+
+internal data class NotificationTarget(val row: Long, val time: Long, val multimedia: Boolean) {
+    fun uri(): Uri = Uri.Builder().scheme(NOTIFICATION_SCHEME)
+        .authority(if (multimedia) "mms" else "sms")
+        .appendPath(row.toString()).appendPath(time.toString()).build()
+
+    companion object {
+        fun from(uri: Uri?): NotificationTarget? {
+            if (uri?.scheme != NOTIFICATION_SCHEME || uri.pathSegments.size != 2) return null
+            val multimedia = when (uri.host) {
+                "sms" -> false
+                "mms" -> true
+                else -> return null
+            }
+            val row = uri.pathSegments[0].toLongOrNull()?.takeIf { it > 0 } ?: return null
+            val time = uri.pathSegments[1].toLongOrNull()?.takeIf { it > 0 } ?: return null
+            return NotificationTarget(row, time, multimedia)
+        }
+    }
+}
 
 class IncomingSmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -95,17 +117,19 @@ internal fun cancelIncomingNotification(context: Context, row: Long, multimedia:
     context.getSystemService(NotificationManager::class.java).cancel(row.toString(), if (multimedia) 2 else 1)
 }
 
-internal fun notifyIncoming(context: Context, row: Long, multimedia: Boolean = false) {
+internal fun notifyIncoming(context: Context, target: NotificationTarget) {
     if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
     val manager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(NotificationChannel(CONTACT_CHANNEL, "Incoming texts", NotificationManager.IMPORTANCE_DEFAULT))
-    val launch = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    val open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE)
+    val launch = Intent().setClassName(context, context.packageName + NOTIFICATION_ACTIVITY)
+        .setData(target.uri())
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
     manager.notify(
-        row.toString(),
-        if (multimedia) 2 else 1,
+        target.row.toString(),
+        if (target.multimedia) 2 else 1,
         Notification.Builder(context, CONTACT_CHANNEL)
-            .setContentTitle(if (multimedia) "New multimedia message" else "New text message")
+            .setContentTitle(if (target.multimedia) "New multimedia message" else "New text message")
             .setSmallIcon(R.drawable.ic_incoming_sms)
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_SECRET)

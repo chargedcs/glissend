@@ -5,7 +5,7 @@ script_dir=$(dirname "${BASH_SOURCE[0]}")
 source "$script_dir/emulator-sms-common.sh"
 mode=${2:-stock}
 case $mode in
-  stock|--notice|--download|--role-loss|--send|--send-reject|--send-photo|--send-photo-only|--reply|--incoming-group|--incoming-group-download-only|--incoming-group-manual|--incoming-group-conflict|--incoming-direct|--delete-download) ;;
+  stock|--notice|--notice-tap|--download|--role-loss|--send|--send-reject|--send-photo|--send-photo-only|--reply|--incoming-group|--incoming-group-download-only|--incoming-group-manual|--incoming-group-conflict|--incoming-direct|--delete-download) ;;
   *) exit 2 ;;
 esac
 
@@ -297,7 +297,21 @@ if [[ $mode != stock ]]; then
   fi
   start "$primary"
 fi
+if [[ $mode == --notice-tap ]]; then device "$primary" shell input keyevent KEYCODE_HOME; fi
 device "$primary" shell su 0 env "CLASSPATH=$injector" app_process /system/bin InjectMmsFixture "$notification" "$subscription"
+
+if [[ $mode == --notice-tap ]]; then
+  device "$primary" shell cmd statusbar expand-notifications
+  wait_for_text "$primary" 'New multimedia message'
+  ui=$(window "$primary")
+  [[ $ui != *'2025550193'* && $ui != *"$inbound_text"* ]]
+  tap_text "$primary" 'New multimedia message'
+  wait_for_text "$primary" 'MMS · Download pending'
+  wait_for_text "$primary" 'Download MMS'
+  ! grep -Fq 'GET /retrieve/' "$server_log"
+  echo 'Verified a private MMS notification opens the pending download without contacting the carrier.'
+  exit 0
+fi
 
 if [[ $mode != stock ]]; then
   wait_for_text "$primary" 'Multimedia message available'

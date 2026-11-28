@@ -165,6 +165,21 @@ internal class SmsStore(private val context: Context) {
     fun mmsConversationAfterDownload(id: Long): Conversation? =
         if (context.isDefaultSms()) mms.conversationAfterDownload(id) else null
 
+    fun notificationConversation(target: NotificationTarget): Conversation? {
+        if (!context.isDefaultSms()) return null
+        if (target.multimedia) return mms.conversationForNotification(target.row, target.time)
+        return provider.query(
+            ContentUris.withAppendedId(Sms.Inbox.CONTENT_URI, target.row),
+            arrayOf(Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY),
+            "${Sms.DATE} = ?", arrayOf(target.time.toString()), null,
+        )?.use { rows ->
+            if (!rows.moveToFirst()) return null
+            val thread = rows.getLong(0).takeIf { it > 0 } ?: return null
+            val address = rows.getString(1)?.takeIf(String::isNotBlank) ?: return null
+            Conversation(thread, address, address, rows.getString(2).orEmpty(), target.time)
+        }
+    }
+
     fun mmsGroupChoices(id: Long, thread: Long): MmsGroupOptions? =
         if (context.isDefaultSms()) mms.unresolvedGroup(context, id, thread) else null
 
@@ -262,7 +277,7 @@ internal class SmsStore(private val context: Context) {
         }
     }
 
-    fun accept(intent: Intent): Long? {
+    fun accept(intent: Intent): NotificationTarget? {
         if (!context.isDefaultSms()) return null
         val parts = Sms.Intents.getMessagesFromIntent(intent).filterNotNull()
         val first = parts.firstOrNull() ?: return null
@@ -271,16 +286,17 @@ internal class SmsStore(private val context: Context) {
         if (body.isEmpty()) return null
         @Suppress("DEPRECATION")
         val subId = (intent.extras?.get("subscription") as? Number)?.toInt()
+        val time = System.currentTimeMillis()
         val uri = provider.insert(Sms.Inbox.CONTENT_URI, ContentValues().apply {
             put(Sms.ADDRESS, address)
             put(Sms.BODY, body)
-            put(Sms.DATE, System.currentTimeMillis())
+            put(Sms.DATE, time)
             put(Sms.DATE_SENT, first.timestampMillis)
             put(Sms.READ, 0)
             put(Sms.SEEN, 0)
             subId?.let { put(Sms.SUBSCRIPTION_ID, it) }
         }) ?: return null
-        return ContentUris.parseId(uri)
+        return NotificationTarget(ContentUris.parseId(uri), time, multimedia = false)
     }
 
     fun send(rawAddress: String, body: String, replyThread: Long? = null): Conversation {
