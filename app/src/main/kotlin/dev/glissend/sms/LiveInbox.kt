@@ -83,6 +83,8 @@ internal fun LiveInbox(
     hasRole: Boolean,
     available: Boolean,
     request: ComposeRequest?,
+    notificationTarget: NotificationTarget?,
+    consumeNotification: (NotificationTarget) -> Unit,
     foreground: Boolean,
     consumeRequest: (Long) -> Unit,
     requestRole: () -> Unit,
@@ -243,8 +245,8 @@ internal fun LiveInbox(
             }
     }
 
-    LaunchedEffect(request, composing, selected?.id, sending, foreground) {
-        if (request != null && !composing && selected == null && !sending && foreground) {
+    LaunchedEffect(request, notificationTarget, composing, selected?.id, sending, foreground) {
+        if (request != null && notificationTarget == null && !composing && selected == null && !sending && foreground) {
             selected = null
             messages = SmsPage()
             draftKey = null
@@ -253,6 +255,27 @@ internal fun LiveInbox(
             composing = true
             consumeRequest(request.sequence)
         }
+    }
+
+    val notificationBlocked = composing || sending || deleteTarget != null || groupSetup != null ||
+        contactNamesDialog || permissionRow != null || pickerEditor != null || photoEditor != null
+    LaunchedEffect(notificationTarget, notificationBlocked, selected?.id, foreground) {
+        val target = notificationTarget ?: return@LaunchedEffect
+        if (!foreground || notificationBlocked) return@LaunchedEffect
+        try {
+            val conversation = withContext(Dispatchers.IO) { store.notificationConversation(target) }
+            if (conversation != null && selected?.id != conversation.id) {
+                if (saveOpenDraft()) {
+                    searchField.setTextAndPlaceCursorAtEnd("")
+                    openConversation(conversation)
+                } else error = "Could not save the current draft."
+            }
+        } catch (_: SecurityException) {
+            roleMayHaveChanged()
+        } catch (_: SQLiteException) {
+            error = "Could not open this message."
+        }
+        consumeNotification(target)
     }
 
     LaunchedEffect(foreground) {

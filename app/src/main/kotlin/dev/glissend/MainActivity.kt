@@ -5,6 +5,7 @@ import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.glissend.sms.ComposeRequest
 import dev.glissend.sms.LiveInbox
+import dev.glissend.sms.NOTIFICATION_ACTIVITY
+import dev.glissend.sms.NotificationTarget
 import dev.glissend.sms.isDefaultSms
 import dev.glissend.sms.smsRoleChanges
 import dev.glissend.ui.Conversation
@@ -29,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private var defaultSms by mutableStateOf(false)
     private var foreground by mutableStateOf(false)
     private var composeRequest by mutableStateOf<ComposeRequest?>(null)
+    private var notificationTarget by mutableStateOf<NotificationTarget?>(null)
     private var requestSequence = 0L
 
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -41,7 +45,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setRecentsScreenshotEnabled(false)
         refreshRole()
-        if (savedInstanceState == null) openComposeIntent(intent)
+        if (savedInstanceState == null) openEntryPoint(intent)
+        else if (defaultSms) notificationTarget = savedInstanceState.getString("notification_target")
+            ?.let(Uri::parse)?.let(NotificationTarget::from)
         lifecycleScope.launch { smsRoleChanges.collect { refreshRole() } }
         val demo = BuildConfig.DEMO_ALLOWED && intent.getBooleanExtra("demo", false)
         val role = getSystemService(RoleManager::class.java)
@@ -54,6 +60,10 @@ class MainActivity : ComponentActivity() {
                     hasRole = defaultSms,
                     available = available,
                     request = composeRequest,
+                    notificationTarget = notificationTarget,
+                    consumeNotification = { opened ->
+                        if (notificationTarget == opened) notificationTarget = null
+                    },
                     foreground = foreground,
                     consumeRequest = { serial ->
                         if (composeRequest?.sequence == serial) composeRequest = null
@@ -83,16 +93,29 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        openComposeIntent(intent)
+        openEntryPoint(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        notificationTarget?.let { outState.putString("notification_target", it.uri().toString()) }
     }
 
     private fun refreshRole() {
         val assigned = BuildConfig.DEBUG && isDefaultSms()
-        if (defaultSms && !assigned) composeRequest = null
+        if (defaultSms && !assigned) {
+            composeRequest = null
+            notificationTarget = null
+        }
         defaultSms = assigned
     }
 
-    private fun openComposeIntent(intent: Intent) {
+    private fun openEntryPoint(intent: Intent) {
+        if (intent.component?.className == packageName + NOTIFICATION_ACTIVITY) {
+            if (isDefaultSms()) notificationTarget = NotificationTarget.from(intent.data)
+            setIntent(Intent(Intent.ACTION_MAIN))
+            return
+        }
         if (intent.action != Intent.ACTION_SENDTO) return
         val target = intent.data ?: return
         if (target.scheme !in listOf("sms", "smsto", "mms", "mmsto")) return

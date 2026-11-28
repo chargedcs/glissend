@@ -20,6 +20,10 @@
                 <data android:scheme="mmsto" />
             </intent-filter>
         </activity>
+        <activity-alias
+            android:name=".OpenNotification"
+            android:targetActivity=".MainActivity"
+            android:exported="false" />
         <receiver android:name=".sms.IncomingSmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
             <intent-filter>
                 <action android:name="android.provider.Telephony.SMS_DELIVER" />

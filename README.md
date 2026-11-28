@@ -28,6 +28,7 @@ Run from the development shell with the emulator booted.
 adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
 scripts/smoke-ui.sh emulator-5554
 scripts/smoke-sms.sh emulator-5554
+bash scripts/smoke-notifications.sh emulator-5554
 scripts/smoke-drafts.sh emulator-5554
 scripts/smoke-contacts.sh emulator-5554
 scripts/smoke-contacts.sh emulator-5554 --names
@@ -42,11 +43,14 @@ Use Contact names at the top of the inbox to show names from Android Contacts. T
 
 When Contact names is on, inbox search also matches saved contact names in SMS and MMS conversations. Message text and SMS phone-number search are available with either setting.
 
+Incoming notifications show a generic label. Open one to go to its conversation. MMS downloads still require tapping Download MMS in the conversation.
+
 For the MMS carrier control, use a separate disposable Android 13 default x86_64 AVD with stock Messaging as its SMS app and mobile data enabled.
 
 ```sh
 scripts/smoke-mms-carrier.sh emulator-5560
 scripts/smoke-mms-carrier.sh emulator-5560 --notice
+scripts/smoke-mms-carrier.sh emulator-5560 --notice-tap
 scripts/smoke-mms-carrier.sh emulator-5560 --download
 scripts/smoke-mms-carrier.sh emulator-5560 --delete-download
 scripts/smoke-mms-carrier.sh emulator-5560 --role-loss

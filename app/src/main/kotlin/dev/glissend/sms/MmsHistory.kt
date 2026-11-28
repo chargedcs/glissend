@@ -132,6 +132,9 @@ internal class MmsHistory(private val provider: ContentResolver) {
     fun conversationAfterDownload(id: Long): Conversation? =
         conversationPage(read(1, id = id).filter { !it.row.pending && !it.row.outgoing }, 1).items.firstOrNull()
 
+    fun conversationForNotification(id: Long, time: Long): Conversation? =
+        conversationPage(read(1, id = id).filter { !it.row.outgoing && it.row.time / 1000 == time }, 1).items.firstOrNull()
+
     fun resolveGroup(context: Context, id: Long, thread: Long, options: MmsGroupOptions, self: String): Conversation? {
         if (unresolvedGroup(context, id, thread) != options) return null
         val (addresses, subscription, country) = options
