@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import dev.glissend.BuildConfig
 import dev.glissend.ui.ComposerFields
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
@@ -144,7 +143,7 @@ internal fun LiveInbox(
     }
     fun startDownload(id: Long) {
         downloadingRow = id
-        context.sendBroadcast(Intent().setClassName(context, "dev.glissend.sms.MmsDownloadReceiver").putExtra("row", id))
+        context.sendBroadcast(Intent(context, MmsDownloadReceiver::class.java).putExtra("row", id))
     }
     val phoneNumberPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permissionRow?.let(::startDownload)
@@ -362,7 +361,7 @@ internal fun LiveInbox(
 
     val currentThread = selected?.takeUnless { ',' in it.address }?.id
     val groupChoices = remember(store, currentThread) {
-        currentThread?.takeIf { BuildConfig.DEBUG }?.let { thread ->
+        currentThread?.let { thread ->
             val load: suspend (Long) -> MmsGroupOptions? = { row ->
                 try {
                     withContext(Dispatchers.IO) { store.mmsGroupChoices(row, thread) }
@@ -381,7 +380,7 @@ internal fun LiveInbox(
         searchField = searchField,
         loadOlderConversations = if (conversations.hasOlder) { { conversationLimit += 60 } } else null,
         loadOlderMessages = if (messages.hasOlder) { { threadLimit += 100 } } else null,
-        downloadMms = if (BuildConfig.DEBUG) { id ->
+        downloadMms = { id ->
             if (context.checkSelfPermission(Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
                 mmsChoices.getBoolean("asked_for_group_replies", false)
             ) {
@@ -390,7 +389,7 @@ internal fun LiveInbox(
                 permissionRow = id
                 explainPhoneNumber = true
             }
-        } else null,
+        },
         groupChoices = groupChoices,
         chooseGroupNumber = { id, choices ->
             if (currentThread != null && !sending && !groupSetupBusy) {
@@ -429,19 +428,17 @@ internal fun LiveInbox(
                 error = "A contacts picker is unavailable."
             }
         },
-        pickPhoto = if (BuildConfig.DEBUG) {
-            {
-                photoEditor = editor
-                photoDraftKey = draftKey
-                try {
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                } catch (_: ActivityNotFoundException) {
-                    photoEditor = null
-                    photoDraftKey = null
-                    error = "A system photo picker is unavailable."
-                }
+        pickPhoto = {
+            photoEditor = editor
+            photoDraftKey = draftKey
+            try {
+                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            } catch (_: ActivityNotFoundException) {
+                photoEditor = null
+                photoDraftKey = null
+                error = "A system photo picker is unavailable."
             }
-        } else null,
+        },
         onSelect = ::openConversation,
         onCompose = {
             error = null
