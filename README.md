@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/media/glissend-logo.png" width="96" height="96" alt="Glissend app icon">
+</p>
+
 <h1 align="center">Glissend</h1>
 
 <p align="center">
