@@ -112,7 +112,9 @@ To repeat on the disposable Android 13 AVD, set Glissend as the default SMS app 
 
 The signed non-debuggable release build passed Android 16's SMS-role consent, `scripts/smoke-sms.sh`, and `bash scripts/smoke-notifications.sh`. Sending the debug demo launch extra still showed the release role gate. Android 13 passed the carrier fixture modes `--download`, `--send`, `--incoming-group`, `--role-loss`, `--send-photo-only`, and `--notice-tap`. They cover notice deduplication, retry, persisted image bytes, group recipients and subscription, interrupted-download recovery, a picker rotation, and private navigation without an automatic fetch. With no active Android network, the release cold-started and opened a saved MMS on Android 13, and searched for and opened a stored SMS conversation on Android 16.
 
-Both builds and lint variants passed offline. `bash scripts/verify-release.sh` rejects the old APK without SMS-role entry points and accepts the new release. The APK signature and 16 KiB alignment checks passed, and a forced offline rebuild produced an identical unsigned APK. These checks use the pinned Nix toolchain and the repository development signing key on disposable emulators. [Release build instructions](../README.md#release-build)
+Both builds and lint variants passed offline. `bash scripts/verify-release.sh` rejects the old APK without SMS-role entry points and accepts the new release. The APK signature and 16 KiB alignment checks passed, and a forced offline rebuild produced an identical unsigned APK. These checks use the pinned Nix toolchain and the repository development signing key on disposable emulators. [Release build instructions](development.md#release-build)
+
+## Release size and performance
 
 Android's release optimizer reduced the signed APK from 27.34 MB to 3.17 MB, an 88.4% reduction. The paired test used the same Android 16 emulator, the Radeon RX 7600 host OpenGL renderer, and a synthetic inbox. Both builds used profile-guided compilation. Each sample took five process-cold launches, eight swipes, and four composer open and close cycles. [Android app optimization](https://developer.android.com/topic/performance/app-optimization/customize-which-resources-to-keep) · [Android frame metrics](https://developer.android.com/tools/dumpsys)
 
@@ -124,7 +126,7 @@ Android's release optimizer reduced the signed APK from 27.34 MB to 3.17 MB, an 
 | Composer transition P95 | 16 ms | 16 ms |
 | Composer transition janky frames | 8 of 176 | 8 of 176 |
 
-The timing sample shows similar startup and rendering on this host. The software-rendered baseline was substantially slower. These are emulator measurements. [Repeat the release measurement](../README.md#release-build)
+The timing sample shows similar startup and rendering on this host. The software-rendered baseline was substantially slower. These are emulator measurements. [Repeat the release measurement](development.md#release-build)
 
 The optimized signed release passed SMS and private notification tests on Android 16 and the Android 13 carrier fixtures `--download`, `--send-photo-only`, and `--notice-tap`. Release lint, APK signing, 16 KiB alignment, and the permission and license check passed. A forced offline rebuild of the optimized unsigned APK matched byte for byte.
 
@@ -146,7 +148,7 @@ Cuttlefish API 37 build 16968706 booted with one simulated SIM. With two modem p
 
 The signed release passed two-way delivery on Cuttlefish build 16968706 (API 37). Each direction produced one Sent row and one Inbox row containing the same synthetic message, and the receiving app displayed it after a cold launch. The test relays the unmodified SMS frame from the abstract socket named for each destination's dialable port to the matching four-digit modem ID. Each guest has one SIM. [Cuttlefish multi-tenancy](https://source.android.com/docs/devices/cuttlefish/multi-tenancy) · [Cuttlefish modem IDs and ADB ports](https://android.googlesource.com/device/google/cuttlefish/+/213d16fc7/host/commands/assemble_cvd/flags.cc#1562)
 
-From the repository, use an existing Docker setup with KVM and a signed test release as described in the [release build instructions](../README.md#release-build). The Cuttlefish assets go under `work/`. The container attaches only the virtual devices needed for the test and publishes no host ports.
+From the repository, use an existing Docker setup with KVM and a signed test release as described in the [release build instructions](development.md#release-build). The Cuttlefish assets go under `work/`. The container attaches only the virtual devices needed for the test and publishes no host ports.
 
 ```sh
 image=us-docker.pkg.dev/android-cuttlefish-artifacts/cuttlefish-orchestration/cuttlefish-orchestration@sha256:b3ff94770ac3a1e3948d1fb2b34fbb75a95a0b7570e43d53db8a14e4d07f4f56
