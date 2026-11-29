@@ -1,9 +1,10 @@
 # Glissend
 
-Glissend is an original, privacy-first Android text messaging client with live refractive controls. Start with [the Liquid Glass research](docs/liquid-glass.md) and [the implementation checklist](docs/project.md). Keep the checklist and latest verified commands current before handing off.
+Glissend is an original, privacy-first Android text messaging client with live refractive controls. Start with [the development guide](docs/development.md), [the Liquid Glass research](docs/liquid-glass.md) and [the implementation checklist](docs/project.md). Keep the checklist and latest verified commands current before handing off.
 
 - Work on `master`. Commit only verified features, with both author and committer set to `Codex <codex@openai.com>` for the commit. Leave global Git identity alone.
 - Keep SDKs, Gradle caches, emulator state, samples, traces, and third-party reference captures local. Run `nix develop` from the Git checkout so ignored local artifacts stay out of the flake input. Use the shell without installing packages systemwide or changing NixOS configuration.
+- Keep release signing keys and passwords outside the repository. Publish only emulator screenshots with fictional messages.
 - Use only disposable emulators and synthetic messages for testing. Every ADB command must use an explicit emulator serial. Do not connect or access a physical phone unless the user explicitly asks to try the app and authorizes that session.
 - Use the [Cuttlefish peer test](docs/project.md#peer-sms-emulator-test) to verify round-trip SMS between two guests. The test uses an isolated container and an SMS-only modem relay.
 - Use `scripts/smoke-mms-carrier.sh` on a disposable Android 13 AVD for the loopback stock MMS send and download control. Its carrier settings are restored after the test.
