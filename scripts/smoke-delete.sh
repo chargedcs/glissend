@@ -135,6 +135,9 @@ SQL
   wait_for_counts 0:0:0:1:1:0
   device "$primary" emu sms send "$target" "$late" | tr -d '\r' | grep -qx OK
   wait_for_text "$primary" "$late"
+  # A long, already scrolled thread can preserve its position when a new message arrives.
+  read -r width height < <(device "$primary" shell wm size | awk -F '[ x]+' 'END {print $(NF-1), $NF}')
+  device "$primary" shell input swipe "$((width / 2))" "$((height * 3 / 4))" "$((width / 2))" "$((height / 3))" 240
   tap_message_options "$late"
   tap_text "$primary" 'Delete message'
   wait_for_text "$primary" 'Delete this message?'

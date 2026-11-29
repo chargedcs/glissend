@@ -26,6 +26,8 @@ Glissend pairs glissando with send. It is a proposed one-word app name and has n
 - [x] Delete a confirmed conversation's unlocked SMS and MMS history, including downloaded attachments and its app draft. Preserve locked messages and later arrivals.
 - [x] Delete an individual unlocked SMS or MMS from its message menu while preserving other messages and the draft.
 - [x] Show optional local contact names in the inbox and thread header. Keep numeric routing and the system recipient picker independent.
+- [x] Show Android contact photos with Contacts permission, and keep custom group photos on this device.
+- [x] Group consecutive messages by minute, give conversations an animated entry and exit, and use glass styling for message actions.
 - [x] Search SMS and MMS conversations by opted-in contact name across stored history, including group participants.
 - [x] Route private SMS and MMS notification taps to the matching conversation.
 - [x] Verify that a text reply sent from Android's incoming-call screen appears once in Glissend's conversation.
@@ -135,6 +137,14 @@ The visual check used a signed release in the Android 16 host-OpenGL emulator at
 The contrast check sampled adjacent backdrop pixels in 96 scrolling frames per theme at default text size. The original Search foreground measured as low as 4.21:1 in light mode and 3.34:1 in dark mode. The stronger foreground measured at least 10:1 in light mode and 6.49:1 in dark mode. The expanded search prompt reached at least 10:1 and 5.92:1 over 89 sampled frames per theme. The minimum New message ratios were 8.57:1 and 4.95:1. [WCAG contrast calculation](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 
 Frame-stepping the dark-theme release showed the localized press highlight and the dock's spring resize. Staggering the foreground fades removed the readable overlap between Search and the composer fields in the sampled transition frames. Animation scale zero showed the settled composer without the resize transition. Switching between two synthetic threads cleared the previous thread's content. Android 13 demo smoke tests covered regular and large text. The final debug and release builds, both lint variants, and the release APK check passed offline.
+
+## Conversation polish in 0.1.1
+
+`scripts/smoke-thread-times.sh` checks that adjacent incoming and outgoing messages in one minute share a timestamp and that a failed send retains its status. `scripts/smoke-avatars.sh` uses a synthetic Android contact and the system photo picker to check contact photos with names off, group photo persistence after restart, and removal. With Android animation scale zero, the inbox and thread still round trip. Frame captures with motion enabled show the thread sliding over the inbox without the text from each screen blending together.
+
+The message menu uses a tinted surface and highlight rim inside the platform popup. The individual deletion fixture passed on Android 13, including cancellation, locked and concurrently changed messages, and draft preservation. The large-text smoke test passed at 320 dp and 200% font scale.
+
+The signed Android 13 upgrade from 0.1.0 preserved the default SMS role and existing history. The signed APK passed inbound and outbound SMS checks and sent image-only MMS through the loopback carrier. Both build variants, lint, signing, 16 KiB alignment, and release permission and license checks passed.
 
 ## Dual-SIM compatibility
 
