@@ -29,7 +29,7 @@ Glissend pairs glissando with send. It is a proposed one-word app name and has n
 - [x] Search SMS and MMS conversations by opted-in contact name across stored history, including group participants.
 - [x] Route private SMS and MMS notification taps to the matching conversation.
 - [x] Verify that a text reply sent from Android's incoming-call screen appears once in Glissend's conversation.
-- [ ] Verify peer SMS receipt with a working two-emulator modem configuration.
+- [x] Verify peer SMS receipt in both directions using two disposable Cuttlefish guests.
 - [x] Keep an unsent SMS draft when Android has no default SMS subscription. Verify one send after restoring it.
 - [ ] Verify SMS and MMS routing with two active subscriptions.
 - [x] Enable protected SMS and MMS entry points in the release APK. Verify WAP notice persistence, attachment download, group addressing and carrier-bound send and reply on a disposable Android emulator.
@@ -61,9 +61,9 @@ The Android 16 `scripts/smoke-drafts.sh emulator-5556` check reproduced draft lo
 
 The Android 16 contact-picker smoke test covers cancellation and choosing a synthetic number from the system Contacts app. The picker runs independently of the optional name-display setting and gives Glissend access to the selected number for the editable recipient field. Debug and unsigned release assemblies, debug lint, and the Android 16 SMS smoke suite passed with the picker installed.
 
-A control using stock Android Messaging on both Android 13 emulators reproduced the peer-routing failure. The virtual radio returned a successful SEND_SMS result for the peer's console port, and the peer inbox remained empty. Use separate virtual modem submission and console-injected receipt tests until peer routing works. [Android's documented emulator SMS flow](https://developer.android.com/studio/run/emulator-networking-voice)
+A control using stock Android Messaging on both Android 13 emulators reproduced the peer-routing failure. The virtual radio returned a successful SEND_SMS result for the peer's console port, and the peer inbox remained empty. [Android's documented emulator SMS flow](https://developer.android.com/studio/run/emulator-networking-voice)
 
-A follow-up on Emulator 37.3.9 used Android 13 stock Messaging with explicit simulator modem ports. A stock send to the receiving modem port settled as Sent. A connection trace showed the sender reach the intended host loopback port, but a listener inspecting only the frame length saw an empty SMS payload. Forwarding the unmodified frame to the receiving emulator's host modem produced no Inbox row. The observed failure is upstream of the messaging app. The emulator source reads a host ID for remote messages, and the modem PDU builder returns an empty payload when the host ID is not four digits. A confirmed fix for this emulator pairing and a dual-active-SIM fixture are still open. [Emulator modem configuration](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/third_party/modem-simulator/emulator_config.cpp#49) · [Remote SMS PDU construction](https://android.googlesource.com/device/google/cuttlefish/+/refs/heads/main/host/commands/modem_simulator/pdu_parser.cpp#187)
+A follow-up on Emulator 37.3.9 used Android 13 stock Messaging with explicit simulator modem ports. A stock send to the receiving modem port settled as Sent. A connection trace showed the sender reach the intended host loopback port, but a listener inspecting only the frame length saw an empty SMS payload. Forwarding the unmodified frame to the receiving emulator's host modem produced no Inbox row. The observed failure is upstream of the messaging app. The emulator source reads a host ID for remote messages, and the modem PDU builder returns an empty payload when the host ID is not four digits. The [Cuttlefish peer test](#peer-sms-emulator-test) provides a working pairing. [Emulator modem configuration](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/third_party/modem-simulator/emulator_config.cpp#49) · [Remote SMS PDU construction](https://android.googlesource.com/device/google/cuttlefish/+/refs/heads/main/host/commands/modem_simulator/pdu_parser.cpp#187)
 
 On the signed Android 13 release, clearing the default SMS subscription showed the Android Settings guidance in the composer and created no queued provider row. Glissend retained the draft through a reboot. With the original simulated subscription restored, retrying produced exactly one Sent row on that subscription. Repeat with `bash scripts/smoke-sms-default-sim.sh emulator-5560`. This control uses one active simulated SIM.
 
@@ -134,3 +134,27 @@ The visual check used a signed release in the Android 16 host-OpenGL emulator at
 The contrast check sampled adjacent backdrop pixels in 96 scrolling frames per theme at default text size. The original Search foreground measured as low as 4.21:1 in light mode and 3.34:1 in dark mode. The stronger foreground measured at least 10:1 in light mode and 6.49:1 in dark mode. The expanded search prompt reached at least 10:1 and 5.92:1 over 89 sampled frames per theme. The minimum New message ratios were 8.57:1 and 4.95:1. [WCAG contrast calculation](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 
 Frame-stepping the dark-theme release showed the localized press highlight and the dock's spring resize. Staggering the foreground fades removed the readable overlap between Search and the composer fields in the sampled transition frames. Animation scale zero showed the settled composer without the resize transition. Switching between two synthetic threads cleared the previous thread's content. Android 13 demo smoke tests covered regular and large text. The final debug and release builds, both lint variants, and the release APK check passed offline.
+
+## Peer SMS emulator test
+
+The signed release passed two-way delivery on Cuttlefish build 16968706 (API 37). Each direction produced one Sent row and one Inbox row containing the same synthetic message, and the receiving app displayed it after a cold launch. The test relays the unmodified SMS frame from the abstract socket named for each destination's dialable port to the matching four-digit modem ID. Each guest has one SIM. [Cuttlefish multi-tenancy](https://source.android.com/docs/devices/cuttlefish/multi-tenancy) · [Cuttlefish modem IDs and ADB ports](https://android.googlesource.com/device/google/cuttlefish/+/213d16fc7/host/commands/assemble_cvd/flags.cc#1562)
+
+From the repository, use an existing Docker setup with KVM and a signed test release as described in the [release build instructions](../README.md#release-build). The Cuttlefish assets go under `work/`. The container attaches only the virtual devices needed for the test and publishes no host ports.
+
+```sh
+image=us-docker.pkg.dev/android-cuttlefish-artifacts/cuttlefish-orchestration/cuttlefish-orchestration@sha256:b3ff94770ac3a1e3948d1fb2b34fbb75a95a0b7570e43d53db8a14e4d07f4f56
+mkdir -p work/cuttlefish
+docker run --rm -e USER=root --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$PWD/work/cuttlefish,dst=/workspace" --entrypoint /usr/bin/cvd "$image" \
+  fetch --default_build=16968706/aosp_cf_x86_64_only_phone-userdebug --target_directory=/workspace
+docker run --rm -d --name glissend-cf --device /dev/kvm --device /dev/net/tun \
+  --device /dev/vhost-net --device /dev/vhost-vsock --cap-add NET_ADMIN \
+  --security-opt seccomp=unconfined --mount "type=bind,src=$PWD/work/cuttlefish,dst=/workspace" "$image"
+docker exec glissend-cf cvd create --group_name=glissend --num_instances=2 \
+  --host_path=/workspace --product_path=/workspace --modem_simulator_count=1,1 \
+  --cpus=2 --memory_mb=2560 --gpu_mode=guest_swiftshader --start_webrtc=false \
+  --report_anonymous_usage_stats=n
+docker cp work/glissend-release-emulator.apk glissend-cf:/tmp/glissend-release.apk
+docker exec -i glissend-cf python3 -u - /tmp/glissend-release.apk < scripts/smoke-sms-peer-cuttlefish.py
+docker stop glissend-cf
+```
