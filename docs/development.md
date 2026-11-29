@@ -49,6 +49,7 @@ scripts/smoke-contacts.sh emulator-5554 --search
 bash scripts/smoke-delete.sh emulator-5554
 bash scripts/smoke-delete.sh emulator-5554 --message
 bash scripts/smoke-thread-times.sh emulator-5554
+bash scripts/smoke-thread-scroll.sh emulator-5554
 bash scripts/smoke-avatars.sh emulator-5554
 ```
 

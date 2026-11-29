@@ -576,6 +576,8 @@ private fun Conversation.displayTitle(names: ContactNames?): String {
     }
 }
 
+private val TextMessage.threadKey: Long get() = if (mms) -id else id
+
 @Composable
 private fun Thread(
     messages: List<TextMessage>,
@@ -590,13 +592,26 @@ private fun Thread(
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
+    val scroll = rememberLazyListState()
+    val newestKey = messages.firstOrNull()?.threadKey
+    var previousNewestKey by remember { mutableStateOf<Long?>(null) }
+    SideEffect {
+        // Override key anchoring on the next layout only when the reader is at the newest end.
+        if (newestKey != null && newestKey != previousNewestKey &&
+            !scroll.canScrollBackward && !scroll.isScrollInProgress
+        ) {
+            scroll.requestScrollToItem(0)
+        }
+        previousNewestKey = newestKey
+    }
     LazyColumn(
         modifier,
+        state = scroll,
         reverseLayout = true,
         contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = headerHeight, bottom = footerHeight),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        itemsIndexed(messages, key = { _, message -> if (message.mms) -message.id else message.id }) { index, message ->
+        itemsIndexed(messages, key = { _, message -> message.threadKey }) { index, message ->
             // The provider orders messages newest first. Keep the label below the last bubble in each minute.
             val later = messages.getOrNull(index - 1)
             val showTime = later == null ||

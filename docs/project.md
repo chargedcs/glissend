@@ -146,6 +146,10 @@ The message menu uses a tinted surface and highlight rim inside the platform pop
 
 The signed Android 13 upgrade from 0.1.0 preserved the default SMS role and existing history. The signed APK passed inbound and outbound SMS checks and sent image-only MMS through the loopback carrier. Both build variants, lint, signing, 16 KiB alignment, and release permission and license checks passed.
 
+## Following new messages
+
+The conversation follows new messages when it is already at the bottom. When the reader scrolls into older messages, the list retains its current position on incoming SMS. `scripts/smoke-thread-scroll.sh` reproduced a new bubble rendering behind the composer on 0.1.1. The fixed debug build passed incoming and outgoing SMS, an arrival while reading older history, and resumed following after returning to the bottom on Android 13 and 16.
+
 ## Dual-SIM compatibility
 
 The 0.1 release supports one active SIM. Dual-SIM messaging remains unsupported, including per-message SIM selection and validated SMS or MMS routing with two active subscriptions.
