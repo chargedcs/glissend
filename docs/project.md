@@ -31,7 +31,6 @@ Glissend pairs glissando with send. It is a proposed one-word app name and has n
 - [x] Verify that a text reply sent from Android's incoming-call screen appears once in Glissend's conversation.
 - [x] Verify peer SMS receipt in both directions using two disposable Cuttlefish guests.
 - [x] Keep an unsent SMS draft when Android has no default SMS subscription. Verify one send after restoring it.
-- [ ] Verify SMS and MMS routing with two active subscriptions.
 - [x] Enable protected SMS and MMS entry points in the release APK. Verify WAP notice persistence, attachment download, group addressing and carrier-bound send and reply on a disposable Android emulator.
 - [x] Verify release role consent, offline startup and saved history, the APK manifest and notices, and a repeat offline build.
 
@@ -48,7 +47,7 @@ Use [Android Telephony](https://developer.android.com/reference/android/provider
 - Android 16 captures show the large-text composer above the soft keyboard in both themes. Six background samples across the settled Search dock gave minimum contrast ratios of 5.11:1 in light mode and 4.52:1 in dark mode against the configured Search foreground. This is a spot check of one backdrop in each theme. The later frame-by-frame check covers motion. [WCAG contrast calculation](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 - Two host-OpenGL eight-swipe samples each reported 198 frames, one janky frame and 16 ms P95. Android reported 492–529 ms initial display over four debug launches during the UI milestone. SwiftShader had much slower first-draw behavior. These are emulator baselines for the demo inbox.
 - The API 36 SMS test verified persistent console-injected receipt, unread state when receipt happens while a conversation is backgrounded, and message-specific single- and multipart send settlement. The unread regression reproduced on the earlier APK and passed after the lifecycle fix. It also verified role removal without explicitly force-stopping the activity. On the second emulator, canceling the actual Android consent dialog left the inbox gated. A queued SENDTO kept the active draft and was consumed once.
-- Virtual-modem acceptance is verified. The peer did not receive an outgoing text addressed to its port or full simulated number. Legacy modem mode also failed console-to-app receipt with this image. Successful peer delivery and replay of saved outcomes after a provider failure need independent checks.
+- The Android Studio emulator verified outbound virtual-modem acceptance. Its legacy modem mode also failed console-to-app receipt with this image. The Cuttlefish test later verified peer delivery. Replay of saved outcomes after a provider failure still needs a dedicated fault-injection check.
 - Debug and release share Android SMS-role integration. Notification previews are generic, Recents screenshots are disabled, and the app excludes its private data from Android backup and device transfer. The release APK check rejects an Internet permission, unexpected exports and permissions, missing entry-point protection, absent license notices, or a debuggable manifest.
 
 The tagged Gradle wrapper JAR and distribution checksums match Gradle's official 9.8.2 values. [Gradle release checksums](https://gradle.org/release-checksums/)
@@ -134,6 +133,14 @@ The visual check used a signed release in the Android 16 host-OpenGL emulator at
 The contrast check sampled adjacent backdrop pixels in 96 scrolling frames per theme at default text size. The original Search foreground measured as low as 4.21:1 in light mode and 3.34:1 in dark mode. The stronger foreground measured at least 10:1 in light mode and 6.49:1 in dark mode. The expanded search prompt reached at least 10:1 and 5.92:1 over 89 sampled frames per theme. The minimum New message ratios were 8.57:1 and 4.95:1. [WCAG contrast calculation](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 
 Frame-stepping the dark-theme release showed the localized press highlight and the dock's spring resize. Staggering the foreground fades removed the readable overlap between Search and the composer fields in the sampled transition frames. Animation scale zero showed the settled composer without the resize transition. Switching between two synthetic threads cleared the previous thread's content. Android 13 demo smoke tests covered regular and large text. The final debug and release builds, both lint variants, and the release APK check passed offline.
+
+## Dual-SIM compatibility
+
+The 0.1 release supports one active SIM. Dual-SIM messaging remains unsupported, including per-message SIM selection and validated SMS or MMS routing with two active subscriptions.
+
+- [ ] For future dual-SIM support, verify SMS and MMS routing with two distinct, active simulated subscriptions.
+
+Cuttlefish API 37 build 16968706 booted with one simulated SIM. With two modem ports, its Android radio service exited because it expected a single integer port. Cuttlefish API 34 build 17044392 booted under QEMU using its original signed partitions. With dual-SIM mode and two host modem ports, Android created a second phone stack, but the guest registered radio services for only the first slot and reported one active subscription. The official Android 14 CTS mock modem returns a response indicating that sending SMS is unsupported and simulates data calls only for internet and IMS APNs. This leaves no round-trip dual-SIM carrier test in the current setup. [Cuttlefish modem count](https://google.github.io/android-cuttlefish/cvd/assemble__cvd__flags_8cpp.html) · [CTS SMS transport](https://android.googlesource.com/platform/cts/+/refs/tags/android-cts-14.0_r14/tests/tests/telephony/current/mockmodem/src/android/telephony/mockmodem/IRadioMessagingImpl.java#243) · [CTS data transport](https://android.googlesource.com/platform/cts/+/refs/tags/android-cts-14.0_r14/tests/tests/telephony/current/mockmodem/src/android/telephony/mockmodem/IRadioDataImpl.java#235)
 
 ## Peer SMS emulator test
 

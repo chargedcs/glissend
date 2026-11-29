@@ -2,9 +2,13 @@
 
 An Android messaging client with live refractive controls and local-first data handling. Glissend blends *glissando* and *send*.
 
+## Compatibility
+
+Glissend 0.1 supports SMS and MMS on Android 13 or later with one active SIM. Dual-SIM messaging is currently unsupported. Glissend has no in-app SIM picker, and SMS and MMS routing with two active SIMs is unverified. See [the emulator findings](docs/project.md#dual-sim-compatibility).
+
 ## Development on NixOS
 
-The app targets Android 13 and later. From the repository root, use the pinned Nix development shell and the Gradle wrapper.
+From the repository root, use the pinned Nix development shell and the Gradle wrapper.
 
 ```sh
 nix develop
@@ -39,6 +43,8 @@ bash scripts/smoke-delete.sh emulator-5554 --message
 ```
 
 The debug demo uses fictional conversations and sends within app memory. Its large-text check runs at 320 dp and 200% text size, then restores the emulator's display settings. The UI and SMS tests use a disposable AVD whose name starts with `glissend-`. The SMS test covers default-role changes, receipt via the emulator console and submission via Android’s virtual modem. Debug and release builds support Android's SMS role. See [the implementation checklist](docs/project.md) and [the Liquid Glass research](docs/liquid-glass.md).
+
+The signed release also passed [two-way SMS delivery between Cuttlefish guests](docs/project.md#peer-sms-emulator-test).
 
 Use Contact names at the top of the inbox to show names from Android Contacts. This starts off even when Android grants Contacts access with the SMS role. Glissend reads names for visible conversations, keeps them in memory, and shows the phone number beneath the name in one-to-one conversations. The system recipient picker is available independently.
 
