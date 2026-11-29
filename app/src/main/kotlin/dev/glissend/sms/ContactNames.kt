@@ -3,6 +3,8 @@ package dev.glissend.sms
 import android.content.ContentResolver
 import android.database.ContentObserver
 import android.database.sqlite.SQLiteException
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
@@ -46,7 +48,8 @@ internal fun rememberContactNames(
 }
 
 internal class ContactNames(private val resolver: ContentResolver, private val country: String) {
-    private val cache = LruCache<String, String>(256)
+    private val cache = LruCache<String, Contact>(256)
+    private val photos = LruCache<Uri, Photo>(64)
 
     suspend fun search(query: String): ContactNumberMatches = withContext(Dispatchers.IO) {
         val uri = Phone.CONTENT_FILTER_URI.buildUpon().appendPath(query)
@@ -78,12 +81,28 @@ internal class ContactNames(private val resolver: ContentResolver, private val c
         val names = addresses.map { address ->
             ensureActive()
             val number = dialablePhoneNumber(address) ?: return@map address
-            val name = cache.get(number) ?: lookupName(resolver, number, country).also { cache.put(number, it) }
+            val name = contact(number).name
             if (name.isNotEmpty()) found = true
             name.ifEmpty { address }
         }
         if (found) names.joinToString(", ") else ""
     }
+
+    suspend fun photo(address: String): Bitmap? = withContext(avatarDecoding) {
+        val number = dialablePhoneNumber(address) ?: return@withContext null
+        val uri = contact(number).photo ?: return@withContext null
+        if (uri.scheme != "content" || uri.authority != ContactsContract.AUTHORITY) return@withContext null
+        val cached = photos.get(uri)
+        if (cached != null) return@withContext cached.bitmap
+        val bitmap = readAvatar(android.graphics.ImageDecoder.createSource(resolver, uri))
+        photos.put(uri, Photo(bitmap))
+        bitmap
+    }
+
+    private fun contact(number: String) =
+        cache.get(number) ?: lookupContact(resolver, number, country).also { cache.put(number, it) }
+
+    private data class Photo(val bitmap: Bitmap?)
 }
 
 internal class ContactNumberMatches(private val dialed: Set<String>, private val country: String) {
@@ -99,24 +118,33 @@ internal class ContactNumberMatches(private val dialed: Set<String>, private val
         PhoneNumberUtils.formatNumberToE164(number, country)
 }
 
-private fun lookupName(resolver: ContentResolver, number: String, country: String): String = try {
+private data class Contact(val name: String = "", val photo: Uri? = null)
+
+private fun lookupContact(resolver: ContentResolver, number: String, country: String): Contact = try {
     val uri = PhoneLookup.CONTENT_FILTER_URI.buildUpon().appendPath(number).build()
-    resolver.query(uri, arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.NUMBER), null, null, null)?.use { rows ->
+    val columns = arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.NUMBER, PhoneLookup.PHOTO_THUMBNAIL_URI, PhoneLookup._ID)
+    resolver.query(uri, columns, null, null, null)?.use { rows ->
         var name = ""
+        var photo: Uri? = null
+        var id: Long? = null
+        var ambiguousPhoto = false
         while (rows.moveToNext()) {
             val candidateNumber = rows.getString(1)?.let(::dialablePhoneNumber) ?: continue
             if (number != candidateNumber && (country.isEmpty() ||
                     !PhoneNumberUtils.areSamePhoneNumber(number, candidateNumber, country))
             ) continue
             val candidate = rows.getString(0)?.trim().orEmpty()
-            if (candidate.isEmpty()) continue
-            if (name.isNotEmpty() && candidate != name) return@use ""
-            name = candidate
+            if (candidate.isNotEmpty() && name.isNotEmpty() && candidate != name) return@use Contact()
+            if (candidate.isNotEmpty()) name = candidate
+            val candidateId = rows.getLong(3)
+            if (id != null && id != candidateId) ambiguousPhoto = true
+            id = candidateId
+            rows.getString(2)?.let { photo = Uri.parse(it) }
         }
-        name
-    }.orEmpty()
+        Contact(name, photo.takeUnless { ambiguousPhoto })
+    } ?: Contact()
 } catch (_: SecurityException) {
-    ""
+    Contact()
 } catch (_: SQLiteException) {
-    ""
+    Contact()
 }

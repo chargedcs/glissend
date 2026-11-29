@@ -57,6 +57,8 @@ import dev.glissend.ui.ComposerFields
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
 import dev.glissend.ui.TextMessage
+import dev.glissend.ui.GlassPanelShape
+import dev.glissend.ui.glassPanelColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -99,6 +101,26 @@ internal fun LiveInbox(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val store = remember(context) { SmsStore(context) }
     val drafts = remember(context) { Drafts(context) }
+    val groupPhotos = remember(context) { GroupPhotos(context) }
+    var groupPhotoRevision by remember { mutableIntStateOf(0) }
+    var groupPhotoTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var groupPhotoBusy by remember { mutableStateOf(false) }
+    var groupPhotoError by remember { mutableStateOf<String?>(null) }
+    val groupPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val target = groupPhotoTarget
+        groupPhotoTarget = null
+        if (target != null && uri != null && context.isDefaultSms()) {
+            groupPhotoBusy = true
+            scope.launch {
+                try {
+                    if (groupPhotos.save(target, uri)) groupPhotoRevision++
+                    else groupPhotoError = "Could not save the selected photo."
+                } finally {
+                    groupPhotoBusy = false
+                }
+            }
+        }
+    }
     val searchField = remember { TextFieldState() }
     val query = searchField.text.toString().trim()
     var messages by remember { mutableStateOf(SmsPage<TextMessage>()) }
@@ -122,8 +144,10 @@ internal fun LiveInbox(
     val mmsChoices = remember(context) { context.getSharedPreferences("mms_choices", Context.MODE_PRIVATE) }
     val contactChoices = remember(context) { context.getSharedPreferences("contact_names", Context.MODE_PRIVATE) }
     var showContactNames by remember { mutableStateOf(contactChoices.getBoolean("show", false)) }
+    var showContactPhotos by remember { mutableStateOf(contactChoices.getBoolean("photos", true)) }
     var contactNamesDialog by rememberSaveable { mutableStateOf(false) }
     var contactsDenied by remember { mutableStateOf(false) }
+    var requestContactPhotos by rememberSaveable { mutableStateOf(false) }
     val canReadContacts = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     fun setContactNames(show: Boolean) {
         contactChoices.edit().putBoolean("show", show).apply()
@@ -131,11 +155,20 @@ internal fun LiveInbox(
         contactNamesDialog = false
         contactsDenied = false
     }
+    fun setContactPhotos(show: Boolean) {
+        contactChoices.edit().putBoolean("photos", show).apply()
+        showContactPhotos = show
+        contactNamesDialog = false
+        contactsDenied = false
+    }
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) setContactNames(true)
+        if (allowed) {
+            if (requestContactPhotos) setContactPhotos(true) else setContactNames(true)
+        }
         else contactsDenied = true
     }
-    val contactNames = rememberContactNames(showContactNames && canReadContacts, context.contentResolver)
+    val contacts = rememberContactNames((showContactNames || showContactPhotos) && canReadContacts && foreground, context.contentResolver)
+    val contactNames = contacts.takeIf { showContactNames }
     val contactSearch = contactNames.takeIf { foreground && query.isNotBlank() }
     var conversations by remember(query, contactSearch) { mutableStateOf(SmsPage<Conversation>()) }
     LaunchedEffect(foreground, canReadContacts) {
@@ -257,7 +290,8 @@ internal fun LiveInbox(
     }
 
     val notificationBlocked = composing || sending || deleteTarget != null || groupSetup != null ||
-        contactNamesDialog || permissionRow != null || pickerEditor != null || photoEditor != null
+        contactNamesDialog || permissionRow != null || pickerEditor != null || photoEditor != null ||
+        groupPhotoTarget != null || groupPhotoError != null
     LaunchedEffect(notificationTarget, notificationBlocked, selected?.id, foreground) {
         val target = notificationTarget ?: return@LaunchedEffect
         if (!foreground || notificationBlocked) return@LaunchedEffect
@@ -401,6 +435,29 @@ internal fun LiveInbox(
         composing = composing,
         sending = sending,
         contactNames = contactNames.takeIf { foreground },
+        contactPhotos = contacts.takeIf { showContactPhotos },
+        groupPhotos = groupPhotos,
+        groupPhotoRevision = groupPhotoRevision,
+        onPickGroupPhoto = if (!groupPhotoBusy && groupPhotoTarget == null) { key ->
+            groupPhotoTarget = key
+            try {
+                groupPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            } catch (_: ActivityNotFoundException) {
+                groupPhotoTarget = null
+                groupPhotoError = "A system photo picker is unavailable."
+            }
+        } else null,
+        onRemoveGroupPhoto = if (!groupPhotoBusy && groupPhotoTarget == null) { key ->
+            groupPhotoBusy = true
+            scope.launch {
+                try {
+                    if (groupPhotos.remove(key)) groupPhotoRevision++
+                    else groupPhotoError = "Could not remove the group photo."
+                } finally {
+                    groupPhotoBusy = false
+                }
+            }
+        } else null,
         onContactNames = {
             contactsDenied = false
             contactNamesDialog = true
@@ -498,15 +555,15 @@ internal fun LiveInbox(
     )
     if (contactNamesDialog) {
         val namesVisible = showContactNames && canReadContacts
+        val photosVisible = showContactPhotos && canReadContacts
         AlertDialog(
             onDismissRequest = { contactNamesDialog = false },
             title = { Text("Contact names") },
             text = {
                 Text(
                     when {
-                        contactsDenied -> "Allow Contacts in Android settings to show names."
-                        namesVisible -> "Glissend looks up names on this device. Hide them to show phone numbers again."
-                        else -> "Show and search contact names from Android Contacts on this device."
+                        contactsDenied -> "Allow Contacts in Android settings to show names and photos."
+                        else -> "Names and photos come from Android Contacts and stay on this device."
                     }
                 )
             },
@@ -514,10 +571,32 @@ internal fun LiveInbox(
                 TextButton(onClick = {
                     if (namesVisible) setContactNames(false)
                     else if (canReadContacts) setContactNames(true)
-                    else contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                    else {
+                        requestContactPhotos = false
+                        contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                    }
                 }) { Text(if (namesVisible) "Hide contact names" else "Show contact names") }
             },
-            dismissButton = { TextButton(onClick = { contactNamesDialog = false }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (canReadContacts) setContactPhotos(!photosVisible)
+                    else {
+                        requestContactPhotos = true
+                        contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                    }
+                }) { Text(if (photosVisible) "Hide contact photos" else "Show contact photos") }
+            },
+        )
+    }
+    groupPhotoError?.let { message ->
+        val dismiss = { groupPhotoError = null }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("Group photo") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = dismiss) { Text("OK") } },
+            containerColor = glassPanelColor(),
+            shape = GlassPanelShape,
         )
     }
     deleteTarget?.let { selection ->
@@ -541,6 +620,8 @@ internal fun LiveInbox(
         val dismiss = { if (!deleting) deleteTarget = null }
         AlertDialog(
             onDismissRequest = dismiss,
+            shape = GlassPanelShape,
+            containerColor = glassPanelColor(),
             title = { Text(if (message == null) "Delete this conversation?" else "Delete this message?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
