@@ -29,7 +29,9 @@ Glissend pairs glissando with send. It is a proposed one-word app name and has n
 - [x] Search SMS and MMS conversations by opted-in contact name across stored history, including group participants.
 - [x] Route private SMS and MMS notification taps to the matching conversation.
 - [x] Verify that a text reply sent from Android's incoming-call screen appears once in Glissend's conversation.
-- [ ] Verify peer delivery and multi-SIM choices.
+- [ ] Verify peer SMS receipt with a working two-emulator modem configuration.
+- [x] Keep an unsent SMS draft when Android has no default SMS subscription. Verify one send after restoring it.
+- [ ] Verify SMS and MMS routing with two active subscriptions.
 - [x] Enable protected SMS and MMS entry points in the release APK. Verify WAP notice persistence, attachment download, group addressing and carrier-bound send and reply on a disposable Android emulator.
 - [x] Verify release role consent, offline startup and saved history, the APK manifest and notices, and a repeat offline build.
 
@@ -60,6 +62,10 @@ The Android 16 `scripts/smoke-drafts.sh emulator-5556` check reproduced draft lo
 The Android 16 contact-picker smoke test covers cancellation and choosing a synthetic number from the system Contacts app. The picker runs independently of the optional name-display setting and gives Glissend access to the selected number for the editable recipient field. Debug and unsigned release assemblies, debug lint, and the Android 16 SMS smoke suite passed with the picker installed.
 
 A control using stock Android Messaging on both Android 13 emulators reproduced the peer-routing failure. The virtual radio returned a successful SEND_SMS result for the peer's console port, and the peer inbox remained empty. Use separate virtual modem submission and console-injected receipt tests until peer routing works. [Android's documented emulator SMS flow](https://developer.android.com/studio/run/emulator-networking-voice)
+
+A follow-up on Emulator 37.3.9 used Android 13 stock Messaging with explicit simulator modem ports. A stock send to the receiving modem port settled as Sent. A connection trace showed the sender reach the intended host loopback port, but a listener inspecting only the frame length saw an empty SMS payload. Forwarding the unmodified frame to the receiving emulator's host modem produced no Inbox row. The observed failure is upstream of the messaging app. The emulator source reads a host ID for remote messages, and the modem PDU builder returns an empty payload when the host ID is not four digits. A confirmed fix for this emulator pairing and a dual-active-SIM fixture are still open. [Emulator modem configuration](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/third_party/modem-simulator/emulator_config.cpp#49) · [Remote SMS PDU construction](https://android.googlesource.com/device/google/cuttlefish/+/refs/heads/main/host/commands/modem_simulator/pdu_parser.cpp#187)
+
+On the signed Android 13 release, clearing the default SMS subscription showed the Android Settings guidance in the composer and created no queued provider row. Glissend retained the draft through a reboot. With the original simulated subscription restored, retrying produced exactly one Sent row on that subscription. Repeat with `bash scripts/smoke-sms-default-sim.sh emulator-5560`. This control uses one active simulated SIM.
 
 The Android 13 simulated T-Mobile carrier ships with MMS disabled. The stock control in `scripts/smoke-mms-carrier.sh emulator-5560` temporarily enables carrier MMS and points that one emulator's APN at a host-loopback MMSC. Android's cellular MMS service posts the group text with both synthetic recipients, consumes the matching carrier confirmation, and exposes the assigned message ID in the Sent provider. The fixture restores the APN and the disabled setting on exit. This verifies the outbound carrier test path for later Glissend integration. [Android MMS API](https://developer.android.com/reference/android/telephony/SmsManager) · [Emulator loopback address](https://developer.android.com/studio/run/emulator-networking-address)
 
