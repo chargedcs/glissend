@@ -49,6 +49,7 @@ Incoming notifications show a generic label. Open one to go to its conversation.
 For the MMS carrier control, use a separate disposable Android 13 default x86_64 AVD with stock Messaging as its SMS app and mobile data enabled.
 
 ```sh
+bash scripts/smoke-sms-default-sim.sh emulator-5560
 scripts/smoke-mms-carrier.sh emulator-5560
 scripts/smoke-mms-carrier.sh emulator-5560 --notice
 scripts/smoke-mms-carrier.sh emulator-5560 --notice-tap
@@ -68,6 +69,8 @@ scripts/smoke-mms-carrier.sh emulator-5560 --send-photo-only
 scripts/smoke-mms-history.sh emulator-5560
 scripts/smoke-mms-images.sh emulator-5560
 ```
+
+The SMS default-SIM check uses an installed Glissend build. It temporarily clears the simulated SMS default, checks that the app leaves a synthetic message in the composer without a queued row, restores the default, and reboots that AVD to verify the draft sends exactly once on the restored subscription.
 
 This control temporarily changes the simulated carrier's MMS settings. It verifies a group send and a WAP-triggered download against a loopback-only server, checks Android's Sent and Inbox providers, and restores the original settings. The history smoke test then opens the resulting group message in Glissend. With Glissend installed, the notice control verifies that the app keeps the incoming MMS available after a restart. The download controls exercise explicit retrieval, retry after an invalid carrier response, attachment integrity, and recovery after the SMS role changes. The send controls verify Glissend's group MMS from an Android share intent and from the new-message composer. The reply control verifies the restored draft, the exact carrier recipients, and the original conversation. The photo controls cover a captioned group MMS and a direct photo without a caption.
 
