@@ -54,6 +54,7 @@ private data class PendingSend(val timestamp: Long, val token: String, val parts
 
 internal data class SmsPage<T>(val items: List<T> = emptyList(), val hasOlder: Boolean = false)
 internal data class ConversationDeletion(val thread: Long, val sms: Map<Long, Long>, val mms: Map<Long, Long>)
+internal data class AcceptedSms(val target: NotificationTarget, val sender: String, val body: String)
 
 internal class SmsStore(private val context: Context) {
     private val provider = context.contentResolver
@@ -277,7 +278,7 @@ internal class SmsStore(private val context: Context) {
         }
     }
 
-    fun accept(intent: Intent): NotificationTarget? {
+    fun accept(intent: Intent): AcceptedSms? {
         if (!context.isDefaultSms()) return null
         val parts = Sms.Intents.getMessagesFromIntent(intent).filterNotNull()
         val first = parts.firstOrNull() ?: return null
@@ -296,7 +297,7 @@ internal class SmsStore(private val context: Context) {
             put(Sms.SEEN, 0)
             subId?.let { put(Sms.SUBSCRIPTION_ID, it) }
         }) ?: return null
-        return NotificationTarget(ContentUris.parseId(uri), time, multimedia = false)
+        return AcceptedSms(NotificationTarget(ContentUris.parseId(uri), time, multimedia = false), address, body)
     }
 
     fun send(rawAddress: String, body: String, replyThread: Long? = null): Conversation {

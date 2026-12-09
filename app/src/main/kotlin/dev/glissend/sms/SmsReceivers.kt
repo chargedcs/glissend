@@ -51,13 +51,13 @@ class IncomingSmsReceiver : BroadcastReceiver() {
         incomingQueue.execute {
             try {
                 synchronized(messageWriteLock) {
-                    val row = try {
+                    val accepted = try {
                         SmsStore(context).accept(intent)
                     } catch (_: RuntimeException) {
                         null
                     }
-                    if (row == null) event.resultCode = Sms.Intents.RESULT_SMS_GENERIC_ERROR
-                    else runCatching { notifyIncoming(context, row) }
+                    if (accepted == null) event.resultCode = Sms.Intents.RESULT_SMS_GENERIC_ERROR
+                    else runCatching { notifyIncoming(context, accepted.target, accepted.sender, accepted.body) }
                 }
             } finally {
                 event.finish()
@@ -117,7 +117,12 @@ internal fun cancelIncomingNotification(context: Context, row: Long, multimedia:
     context.getSystemService(NotificationManager::class.java).cancel(row.toString(), if (multimedia) 2 else 1)
 }
 
-internal fun notifyIncoming(context: Context, target: NotificationTarget) {
+internal fun notifyIncoming(
+    context: Context,
+    target: NotificationTarget,
+    sender: String? = null,
+    body: String? = null,
+) {
     if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
     val manager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(NotificationChannel(CONTACT_CHANNEL, "Incoming texts", NotificationManager.IMPORTANCE_DEFAULT))
@@ -125,14 +130,26 @@ internal fun notifyIncoming(context: Context, target: NotificationTarget) {
         .setData(target.uri())
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+    val genericTitle = if (target.multimedia) "New multimedia message" else "New text message"
+    val publicVersion = Notification.Builder(context, CONTACT_CHANNEL)
+        .setSmallIcon(R.drawable.ic_incoming_sms)
+        .setContentTitle(genericTitle)
+        .build()
     manager.notify(
         target.row.toString(),
         if (target.multimedia) 2 else 1,
         Notification.Builder(context, CONTACT_CHANNEL)
-            .setContentTitle(if (target.multimedia) "New multimedia message" else "New text message")
+            .setContentTitle(sender ?: genericTitle)
+            .apply {
+                if (body != null) {
+                    setContentText(body)
+                    setStyle(Notification.BigTextStyle().bigText(body))
+                }
+            }
             .setSmallIcon(R.drawable.ic_incoming_sms)
             .setAutoCancel(true)
-            .setVisibility(Notification.VISIBILITY_SECRET)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setContentIntent(open)
             .build(),
     )

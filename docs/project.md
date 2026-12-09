@@ -50,7 +50,7 @@ Use [Android Telephony](https://developer.android.com/reference/android/provider
 - Two host-OpenGL eight-swipe samples each reported 198 frames, one janky frame and 16 ms P95. Android reported 492–529 ms initial display over four debug launches during the UI milestone. SwiftShader had much slower first-draw behavior. These are emulator baselines for the demo inbox.
 - The API 36 SMS test verified persistent console-injected receipt, unread state when receipt happens while a conversation is backgrounded, and message-specific single- and multipart send settlement. The unread regression reproduced on the earlier APK and passed after the lifecycle fix. It also verified role removal without explicitly force-stopping the activity. On the second emulator, canceling the actual Android consent dialog left the inbox gated. A queued SENDTO kept the active draft and was consumed once.
 - The Android Studio emulator verified outbound virtual-modem acceptance. Its legacy modem mode also failed console-to-app receipt with this image. The Cuttlefish test later verified peer delivery. Replay of saved outcomes after a provider failure still needs a dedicated fault-injection check.
-- Debug and release share Android SMS-role integration. Notification previews are generic, Recents screenshots are disabled, and the app excludes its private data from Android backup and device transfer. The release APK check rejects an Internet permission, unexpected exports and permissions, missing entry-point protection, absent license notices, or a debuggable manifest.
+- Debug and release share Android SMS-role integration. Android controls the display of sensitive SMS previews, Recents screenshots are disabled, and the app excludes its private data from Android backup and device transfer. The release APK check rejects an Internet permission, unexpected exports and permissions, missing entry-point protection, absent license notices, or a debuggable manifest.
 
 The tagged Gradle wrapper JAR and distribution checksums match Gradle's official 9.8.2 values. [Gradle release checksums](https://gradle.org/release-checksums/)
 
@@ -106,7 +106,7 @@ Android 13 and 16 passed `scripts/smoke-contacts.sh` with and without `--names`.
 
 Android 13 and 16 passed `scripts/smoke-contacts.sh` with `--search`. A partial contact name finds a direct SMS thread after 62 newer conversations and an MMS group that stores the contact's number in international format. Disabling names removes these results for the name query. Message text and SMS phone-number searches still work. The previous APK failed to find the SMS by name. Glissend uses Android's local directory and keeps the matching numbers in memory for the search. Offline builds and debug lint passed. [Android Contacts phone filter](https://developer.android.com/reference/android/provider/ContactsContract.CommonDataKinds.Phone#CONTENT_FILTER_URI)
 
-Android 13 and 16 passed `bash scripts/smoke-notifications.sh`. A real SMS notification opens the conversation after a cold process launch. Two simultaneous notices open different threads on a running process, and the previous thread retains its draft. The shade shows generic previews, and Android rejects direct external launches of the private alias. Android 13 `--notice-tap` opens the pending MMS without a retrieval request. The previous APK stopped at the inbox after a tap. The notification payload contains the provider row ID, timestamp and message type. Offline builds and debug lint passed. [Android activity aliases](https://developer.android.com/guide/topics/manifest/activity-alias-element)
+Android 13 and 16 passed `bash scripts/smoke-notifications.sh`. A real SMS notification opens the conversation after a cold process launch. Two simultaneous notices open different threads on a running process, and the previous thread retains its draft. Android rejects direct external launches of the private alias. Android 13 `--notice-tap` opens the pending MMS without a retrieval request. The previous APK stopped at the inbox after a tap. The notification tap carries the provider row ID, timestamp and message type. Offline builds and debug lint passed. [Android activity aliases](https://developer.android.com/guide/topics/manifest/activity-alias-element)
 
 The Android 13 stock Dialer quick reply produced one Sent SMS with Android Telecom as the creator while Glissend held the SMS role. The reply appeared in Glissend's inbox and opened in the matching conversation after a cold launch. Glissend keeps the separately tested protected service for system callers that delegate the quick reply to the default SMS app. Glissend has no call UI. This check used one simulated SIM. [Android Telecom quick-reply implementation](https://android.googlesource.com/platform/packages/services/Telecomm/+/refs/heads/android14-dev/src/com/android/server/telecom/RespondViaSmsManager.java#146)
 
@@ -148,12 +148,15 @@ The signed Android 13 upgrade from 0.1.0 preserved the default SMS role and exis
 
 ## Next release notes
 
+- SMS notifications show the sender and text when Android allows sensitive previews. When Android hides sensitive lock-screen content, the notification says “New text message.”
 - Fixed new messages slipping behind the composer in an open chat. The chat follows new messages at the bottom and keeps your place when you’re reading older messages.
 - The Glissend launcher icon follows your Android accent colors when themed icons are enabled.
 - The keyboard stays available after sending. “Sent” appears only on the latest message, while failure and pending statuses remain visible.
 - Settings lets you switch between Glissend green and the Android wallpaper accent and control the display of contact names and photos.
 
 ### Verification
+
+On a PIN-locked Android 13 emulator configured to hide sensitive notifications, an incoming SMS showed only “New text message.” The same notification showed the sender and text after unlocking. The SMS fixture also verified conversation routing after cold and warm launches. [Android notification visibility](https://developer.android.com/develop/ui/compose/notifications/create-notification)
 
 The conversation follows new messages when it is already at the bottom. When the reader scrolls into older messages, the list retains its current position on incoming SMS. `scripts/smoke-thread-scroll.sh` reproduced a new bubble rendering behind the composer on 0.1.1. The fixed debug build passed incoming and outgoing SMS, an arrival while reading older history, and resumed following after returning to the bottom on Android 13 and 16.
 
