@@ -4,10 +4,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -41,7 +45,7 @@ private val Day = lightColorScheme(
 )
 
 @Composable
-internal fun GlissendTheme(content: @Composable () -> Unit) {
+internal fun GlissendTheme(wallpaperAccent: Boolean, content: @Composable () -> Unit) {
     val typography = remember {
         Typography(
             displaySmall = inter(41, 46, 665, 32f, -1.5f),
@@ -52,7 +56,23 @@ internal fun GlissendTheme(content: @Composable () -> Unit) {
             labelMedium = inter(12, 16, 580, 14f),
         )
     }
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Night else Day, typography = typography, content = content)
+    val dark = isSystemInDarkTheme()
+    val base = if (dark) Night else Day
+    val colors = if (wallpaperAccent) {
+        val context = LocalContext.current
+        val configuration = LocalConfiguration.current
+        remember(context, configuration, dark) {
+            val accent = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            base.copy(
+                primary = accent.primary,
+                onPrimary = accent.onPrimary,
+                primaryContainer = accent.primaryContainer,
+                onPrimaryContainer = accent.onPrimaryContainer,
+                surfaceTint = accent.primary,
+            )
+        }
+    } else base
+    MaterialTheme(colorScheme = colors, typography = typography, content = content)
 }
 
 private fun inter(size: Int, leading: Int, weight: Int, opticalSize: Float, tracking: Float = 0f) =

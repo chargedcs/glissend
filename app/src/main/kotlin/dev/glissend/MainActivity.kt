@@ -52,11 +52,18 @@ class MainActivity : ComponentActivity() {
         val demo = BuildConfig.DEMO_ALLOWED && intent.getBooleanExtra("demo", false)
         val role = getSystemService(RoleManager::class.java)
         val available = role?.isRoleAvailable(RoleManager.ROLE_SMS) == true
+        val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
-            GlissendTheme {
+            var wallpaperAccent by remember { mutableStateOf(appearance.getBoolean("wallpaper_accent", false)) }
+            GlissendTheme(wallpaperAccent) {
                 if (demo) LocalInbox()
                 else LiveInbox(
                     context = applicationContext,
+                    wallpaperAccent = wallpaperAccent,
+                    onWallpaperAccentChange = { enabled ->
+                        appearance.edit().putBoolean("wallpaper_accent", enabled).apply()
+                        wallpaperAccent = enabled
+                    },
                     hasRole = defaultSms,
                     available = available,
                     request = composeRequest,

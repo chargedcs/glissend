@@ -57,6 +57,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.glissend.ui.ComposerFields
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
+import dev.glissend.ui.SettingsDialog
 import dev.glissend.ui.TextMessage
 import dev.glissend.ui.GlassPanelShape
 import dev.glissend.ui.glassPanelColor
@@ -82,6 +83,8 @@ private data class DeleteSelection(val conversation: Conversation, val message: 
 @Composable
 internal fun LiveInbox(
     context: Context,
+    wallpaperAccent: Boolean,
+    onWallpaperAccentChange: (Boolean) -> Unit,
     hasRole: Boolean,
     available: Boolean,
     request: ComposeRequest?,
@@ -147,20 +150,18 @@ internal fun LiveInbox(
     val contactChoices = remember(context) { context.getSharedPreferences("contact_names", Context.MODE_PRIVATE) }
     var showContactNames by remember { mutableStateOf(contactChoices.getBoolean("show", false)) }
     var showContactPhotos by remember { mutableStateOf(contactChoices.getBoolean("photos", true)) }
-    var contactNamesDialog by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var contactsDenied by remember { mutableStateOf(false) }
     var requestContactPhotos by rememberSaveable { mutableStateOf(false) }
     val canReadContacts = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     fun setContactNames(show: Boolean) {
         contactChoices.edit().putBoolean("show", show).apply()
         showContactNames = show
-        contactNamesDialog = false
         contactsDenied = false
     }
     fun setContactPhotos(show: Boolean) {
         contactChoices.edit().putBoolean("photos", show).apply()
         showContactPhotos = show
-        contactNamesDialog = false
         contactsDenied = false
     }
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -280,8 +281,10 @@ internal fun LiveInbox(
             }
     }
 
-    LaunchedEffect(request, notificationTarget, composing, selected?.id, sending, foreground) {
-        if (request != null && notificationTarget == null && !composing && selected == null && !sending && foreground) {
+    LaunchedEffect(request, notificationTarget, composing, selected?.id, sending, foreground, settingsOpen) {
+        if (request != null && notificationTarget == null && !composing && selected == null &&
+            !sending && foreground && !settingsOpen
+        ) {
             selected = null
             messages = SmsPage()
             draftKey = null
@@ -293,7 +296,7 @@ internal fun LiveInbox(
     }
 
     val notificationBlocked = composing || sending || deleteTarget != null || groupSetup != null ||
-        contactNamesDialog || permissionRow != null || pickerEditor != null || photoEditor != null ||
+        settingsOpen || permissionRow != null || pickerEditor != null || photoEditor != null ||
         groupPhotoTarget != null || groupPhotoError != null
     LaunchedEffect(notificationTarget, notificationBlocked, selected?.id, foreground) {
         val target = notificationTarget ?: return@LaunchedEffect
@@ -464,9 +467,9 @@ internal fun LiveInbox(
                 }
             }
         } else null,
-        onContactNames = {
+        onSettings = {
             contactsDenied = false
-            contactNamesDialog = true
+            settingsOpen = true
         },
         onDeleteConversation = if (selected != null && !sending) {
             {
@@ -571,39 +574,26 @@ internal fun LiveInbox(
             }
         },
     )
-    if (contactNamesDialog) {
-        val namesVisible = showContactNames && canReadContacts
-        val photosVisible = showContactPhotos && canReadContacts
-        AlertDialog(
-            onDismissRequest = { contactNamesDialog = false },
-            title = { Text("Contact names") },
-            text = {
-                Text(
-                    when {
-                        contactsDenied -> "Allow Contacts in Android settings to show names and photos."
-                        else -> "Names and photos come from Android Contacts and stay on this device."
-                    }
-                )
+    if (settingsOpen) {
+        SettingsDialog(
+            wallpaperAccent = wallpaperAccent,
+            onWallpaperAccentChange = onWallpaperAccentChange,
+            contactNames = showContactNames && canReadContacts,
+            changeContactNames = { enabled ->
+                if (canReadContacts) setContactNames(enabled) else {
+                    requestContactPhotos = false
+                    contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (namesVisible) setContactNames(false)
-                    else if (canReadContacts) setContactNames(true)
-                    else {
-                        requestContactPhotos = false
-                        contactsPermission.launch(Manifest.permission.READ_CONTACTS)
-                    }
-                }) { Text(if (namesVisible) "Hide contact names" else "Show contact names") }
+            contactPhotos = showContactPhotos && canReadContacts,
+            changeContactPhotos = { enabled ->
+                if (canReadContacts) setContactPhotos(enabled) else {
+                    requestContactPhotos = true
+                    contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                }
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    if (canReadContacts) setContactPhotos(!photosVisible)
-                    else {
-                        requestContactPhotos = true
-                        contactsPermission.launch(Manifest.permission.READ_CONTACTS)
-                    }
-                }) { Text(if (photosVisible) "Hide contact photos" else "Show contact photos") }
-            },
+            contactsDenied = contactsDenied,
+            dismiss = { settingsOpen = false },
         )
     }
     groupPhotoError?.let { message ->
