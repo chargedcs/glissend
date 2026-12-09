@@ -30,7 +30,7 @@
 - **Search and drafts.** Search saved SMS and MMS by text, SMS number, or opted-in contact name. Drafts survive app restarts, and Android’s contact picker can fill the recipient field.
 - **A cleaner conversation.** Messages in the same minute share a timestamp. Photos from Android Contacts appear when Contacts access is granted. Tap the avatar in a group chat to set a private photo for that group on your device.
 - **Message management.** Delete an individual message or a conversation after reviewing a confirmation. Locked messages and messages arriving after the confirmation opens stay in place.
-- **Private by default.** No account, analytics, cloud sync, or app-level internet permission. Notification previews are generic, contact names are off by default, and Android backup and device transfer exclude Glissend’s private app data. Your mobile carrier transports SMS and MMS.
+- **Private by default.** No account, analytics, cloud sync, or app-level internet permission. SMS previews respect Android’s sensitive notification setting, contact names are off by default, and Android backup and device transfer exclude Glissend’s private app data. Your mobile carrier transports SMS and MMS.
 
 ## Performance
 
