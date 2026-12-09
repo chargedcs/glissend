@@ -107,12 +107,14 @@ tap_text "$primary" "${token}Direct"
 wait_for_text "$primary" 'Contact photo'
 wait_for_text "$primary" "$number"
 tap_text "$primary" Back
-tap_text "$primary" 'Contact names'
-tap_text "$primary" 'Hide contact photos'
+tap_text "$primary" Settings
+tap_text "$primary" 'Contact photos'
+tap_text "$primary" Done
 ui=$(window "$primary")
 [[ $ui != *'Contact photo'* ]]
-tap_text "$primary" 'Contact names'
-tap_text "$primary" 'Show contact photos'
+tap_text "$primary" Settings
+tap_text "$primary" 'Contact photos'
+tap_text "$primary" Done
 wait_for_text "$primary" 'Contact photo'
 
 tap_text "$primary" "${token}Group"

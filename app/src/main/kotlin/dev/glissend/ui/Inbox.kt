@@ -150,7 +150,7 @@ internal fun Inbox(
     onDeleteConversation: (() -> Unit)? = null,
     onDeleteMessage: ((TextMessage) -> Unit)? = null,
     contactNames: ContactNames? = null,
-    onContactNames: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
     contactPhotos: ContactNames? = null,
     groupPhotos: GroupPhotos? = null,
     groupPhotoRevision: Int = 0,
@@ -364,10 +364,10 @@ internal fun Inbox(
                                 Glyph(Symbol.Delete, "Delete conversation")
                             }
                         }
-                    } else if (onContactNames != null) {
+                    } else if (onSettings != null) {
                         Spacer(Modifier.weight(1f))
-                        GlassSurface(input, Modifier.size(49.dp), onClick = onContactNames) {
-                            Glyph(Symbol.Contact, "Contact names")
+                        GlassSurface(input, Modifier.size(49.dp), onClick = onSettings) {
+                            Glyph(Symbol.Settings, "Settings")
                         }
                     }
                 }

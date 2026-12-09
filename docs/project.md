@@ -151,6 +151,7 @@ The signed Android 13 upgrade from 0.1.0 preserved the default SMS role and exis
 - Fixed new messages slipping behind the composer in an open chat. The chat follows new messages at the bottom and keeps your place when you’re reading older messages.
 - The Glissend launcher icon follows your Android accent colors when themed icons are enabled.
 - The keyboard stays available after sending. “Sent” appears only on the latest message, while failure and pending statuses remain visible.
+- Settings lets you switch between Glissend green and the Android wallpaper accent and control the display of contact names and photos.
 
 ### Verification
 
@@ -159,6 +160,8 @@ The conversation follows new messages when it is already at the bottom. When the
 On Android 13, the scroll fixture also covers back-to-back sends with the keyboard open, starting a conversation from New message, and removal of “Sent” when a reply becomes the newest message.
 
 The Android 13 emulator loaded the launcher icon as an adaptive drawable, rendered its navy background and mint bubble, and tinted the monochrome layer while preserving the transparent paper-plane cutout. [Android adaptive icon guidance](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive)
+
+The Android 13 settings fixture verified that both accent choices survive a restart. Light and dark captures showed the wallpaper accent on the Settings controls and inbox accents. All settings rows and Done remained visible at 320 dp and 200% text size. [Android Material dynamic colour](https://developer.android.com/develop/ui/compose/designsystems/material3#dynamic_color)
 
 ## Dual-SIM compatibility
 
