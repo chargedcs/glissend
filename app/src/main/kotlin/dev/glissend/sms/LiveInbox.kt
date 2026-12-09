@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,6 +132,7 @@ internal fun LiveInbox(
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var editor by remember { mutableStateOf<ComposerFields?>(null) }
+    var resumeKeyboardThread by remember { mutableStateOf<Long?>(null) }
     var draftKey by remember { mutableStateOf<String?>(null) }
     var downloadingRow by remember { mutableStateOf<Long?>(null) }
     var groupSetup by remember { mutableStateOf<GroupSetup?>(null) }
@@ -184,6 +186,7 @@ internal fun LiveInbox(
     }
     fun openConversation(conversation: Conversation) {
         error = null
+        resumeKeyboardThread = null
         downloadingRow = null
         messages = SmsPage()
         draftKey = conversation.replyDraftKey()
@@ -434,6 +437,9 @@ internal fun LiveInbox(
         selected = selected,
         composing = composing,
         sending = sending,
+        onResumeKeyboard = if (selected?.id != null && selected?.id == resumeKeyboardThread) {
+            { resumeKeyboardThread = null }
+        } else null,
         contactNames = contactNames.takeIf { foreground },
         contactPhotos = contacts.takeIf { showContactPhotos },
         groupPhotos = groupPhotos,
@@ -509,13 +515,14 @@ internal fun LiveInbox(
                 downloadingRow = null
                 saveOpenDraft()
                 selected = null
+                resumeKeyboardThread = null
                 composing = false
                 editor = null
                 draftKey = null
                 messages = SmsPage()
             }
         },
-        onSend = { address, body ->
+        onSend = { address, body, keyboardVisible ->
             if (!sending && (composing || !selected?.address.isNullOrEmpty())) {
                 val sendingDraft = draftKey
                 val replyThread = selected?.id
@@ -531,9 +538,20 @@ internal fun LiveInbox(
                             else store.send(address, body, replyThread)
                         }
                         if (sendingDraft != null) drafts.clear(sendingDraft)
-                        draftKey = sent.replyDraftKey()
-                        editor = draftKey?.let { drafts.open(it, sent.address) }
-                        if (sent.id != selected?.id) messages = SmsPage()
+                        val nextDraft = sent.replyDraftKey()
+                        if (sent.id == replyThread && nextDraft == sendingDraft) {
+                            editor?.let { fields ->
+                                fields.body.clearText()
+                                fields.photo = null
+                            }
+                        } else {
+                            editor = nextDraft?.let { drafts.open(it, sent.address) }
+                        }
+                        draftKey = nextDraft
+                        if (sent.id != selected?.id) {
+                            messages = SmsPage()
+                            if (keyboardVisible) resumeKeyboardThread = sent.id
+                        }
                         selected = sent.copy(mmsReplySubscription = replySubscription)
                         composing = false
                     } catch (failure: IllegalArgumentException) {

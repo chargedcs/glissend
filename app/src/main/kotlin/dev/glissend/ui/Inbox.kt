@@ -134,10 +134,11 @@ internal fun Inbox(
     onSelect: (Conversation) -> Unit,
     onCompose: () -> Unit,
     onBack: () -> Unit,
-    onSend: (address: String, body: String) -> Unit,
+    onSend: (address: String, body: String, keyboardVisible: Boolean) -> Unit,
     sending: Boolean = false,
     error: String? = null,
     composerFields: ComposerFields? = null,
+    onResumeKeyboard: (() -> Unit)? = null,
     pickRecipient: (() -> Unit)? = null,
     pickPhoto: (() -> Unit)? = null,
     searchField: TextFieldState? = null,
@@ -398,7 +399,10 @@ internal fun Inbox(
                         label = "Composer",
                     ) { mode ->
                         when (mode) {
-                            2 -> Composer(conversation, fields, sending || !active, error, pickRecipient, pickPhoto, compact, onSend)
+                            2 -> Composer(
+                                conversation, fields, active, sending || !active, error, pickRecipient, pickPhoto,
+                                compact, onResumeKeyboard?.takeIf { active }, onSend,
+                            )
                             1 -> Row(
                                 Modifier.fillMaxWidth().padding(start = 17.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -653,10 +657,16 @@ private fun Thread(
                             TextButton(onClick = { chooseGroupNumber(message.id, options) }) { Text("Set up group replies") }
                         }
                     }
+                    val status = when {
+                        index == 0 -> message.status
+                        message.status == "Sent" -> null
+                        message.status == "MMS · Sent" -> "MMS"
+                        else -> message.status
+                    }
                     val label = if (showTime) {
                         val time = timeLabel(message.time)
-                        message.status?.let { "$time · $it" } ?: time
-                    } else message.status
+                        status?.let { "$time · $it" } ?: time
+                    } else status
                     if (label != null) {
                         Text(
                             label,
