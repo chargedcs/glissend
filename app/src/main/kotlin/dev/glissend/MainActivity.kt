@@ -164,7 +164,7 @@ private fun LocalInbox() {
         },
         onCompose = { composing = true },
         onBack = { selected = null; composing = false },
-        onSend = { address, body ->
+        onSend = { address, body, _ ->
             val now = System.currentTimeMillis()
             val item = thread ?: conversations.firstOrNull { it.address == address }
                 ?: Conversation(now, address, address, "", now)
