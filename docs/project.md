@@ -146,7 +146,7 @@ The message menu uses a tinted surface and highlight rim inside the platform pop
 
 The signed Android 13 upgrade from 0.1.0 preserved the default SMS role and existing history. The signed APK passed inbound and outbound SMS checks and sent image-only MMS through the loopback carrier. Both build variants, lint, signing, 16 KiB alignment, and release permission and license checks passed.
 
-## Next release notes
+## Glissend 0.1.2
 
 - SMS notifications show the sender and text when Android allows sensitive previews. When Android hides sensitive lock-screen content, the notification says “New text message.”
 - Fixed new messages slipping behind the composer in an open chat. The chat follows new messages at the bottom and keeps your place when you’re reading older messages.
