@@ -105,13 +105,13 @@ internal class ContactNames(private val resolver: ContentResolver, private val c
     private data class Photo(val bitmap: Bitmap?)
 }
 
-internal class ContactNumberMatches(private val dialed: Set<String>, private val country: String) {
-    val isEmpty: Boolean get() = dialed.isEmpty()
-    private val international = dialed.mapNotNullTo(mutableSetOf(), ::international)
+internal class ContactNumberMatches(private val dialled: Set<String>, private val country: String) {
+    val isEmpty: Boolean get() = dialled.isEmpty()
+    private val international = dialled.mapNotNullTo(mutableSetOf(), ::international)
 
     fun contains(address: String): Boolean {
         val number = dialablePhoneNumber(address) ?: return false
-        return number in dialed || international(number) in international
+        return number in dialled || international(number) in international
     }
 
     private fun international(number: String): String? =

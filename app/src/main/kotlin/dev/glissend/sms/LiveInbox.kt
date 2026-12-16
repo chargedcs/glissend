@@ -57,10 +57,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.glissend.ui.ComposerFields
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
-import dev.glissend.ui.SettingsDialog
+import dev.glissend.ui.SettingsDialogue
 import dev.glissend.ui.TextMessage
 import dev.glissend.ui.GlassPanelShape
-import dev.glissend.ui.glassPanelColor
+import dev.glissend.ui.glassPanelColour
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -575,7 +575,7 @@ internal fun LiveInbox(
         },
     )
     if (settingsOpen) {
-        SettingsDialog(
+        SettingsDialogue(
             wallpaperAccent = wallpaperAccent,
             onWallpaperAccentChange = onWallpaperAccentChange,
             contactNames = showContactNames && canReadContacts,
@@ -603,7 +603,7 @@ internal fun LiveInbox(
             title = { Text("Group photo") },
             text = { Text(message) },
             confirmButton = { TextButton(onClick = dismiss) { Text("OK") } },
-            containerColor = glassPanelColor(),
+            containerColor = glassPanelColour(),
             shape = GlassPanelShape,
         )
     }
@@ -619,17 +619,17 @@ internal fun LiveInbox(
             } catch (_: SecurityException) {
                 roleMayHaveChanged()
                 deleteError = "Glissend needs to be the default SMS app."
-            } catch (canceled: CancellationException) {
-                throw canceled
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: RuntimeException) {
-                deleteError = "Could not read this conversation. Close the dialog and try again."
+                deleteError = "Could not read this conversation. Close the dialogue and try again."
             }
         }
         val dismiss = { if (!deleting) deleteTarget = null }
         AlertDialog(
             onDismissRequest = dismiss,
             shape = GlassPanelShape,
-            containerColor = glassPanelColor(),
+            containerColor = glassPanelColour(),
             title = { Text(if (message == null) "Delete this conversation?" else "Delete this message?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -679,8 +679,8 @@ internal fun LiveInbox(
                         } catch (_: SecurityException) {
                             roleMayHaveChanged()
                             deleteError = "Glissend needs to be the default SMS app."
-                        } catch (canceled: CancellationException) {
-                            throw canceled
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (_: RuntimeException) {
                             deleteError = "Android could not finish deleting the conversation."
                         } finally {
@@ -804,18 +804,18 @@ private fun Conversation.replyDraftKey(): String? = when {
 
 @Composable
 private fun RoleScreen(available: Boolean, requestRole: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Box(
-        Modifier.fillMaxSize().background(colors.background).padding(28.dp),
+        Modifier.fillMaxSize().background(colours.background).padding(28.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.widthIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-            Text("Glissend", color = colors.onBackground, style = type.displaySmall)
+            Text("Glissend", color = colours.onBackground, style = type.displaySmall)
             Text(
                 if (available) "Set Glissend as your default SMS app to read and send texts on this device."
                 else "Android SMS is unavailable on this device or build.",
-                color = colors.onSurfaceVariant,
+                color = colours.onSurfaceVariant,
                 style = type.bodyLarge,
             )
             if (available) {

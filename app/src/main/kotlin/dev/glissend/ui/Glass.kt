@@ -31,28 +31,28 @@ internal val GlassPill = RoundedCornerShape(percent = 50)
 internal val GlassPanelShape = RoundedCornerShape(24.dp)
 
 @Composable
-internal fun glassPanelColor(): Color {
-    val colors = MaterialTheme.colorScheme
-    return lerp(colors.surface, colors.primary, 0.09f)
+internal fun glassPanelColour(): Color {
+    val colours = MaterialTheme.colorScheme
+    return lerp(colours.surface, colours.primary, 0.09f)
 }
 
 @Composable
 internal fun GlassMenu(expanded: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = dismiss,
         modifier = Modifier.background(Brush.linearGradient(listOf(
-            lerp(colors.surface, colors.primary, 0.14f),
-            colors.surface,
-            lerp(colors.surface, colors.primary, 0.06f),
+            lerp(colours.surface, colours.primary, 0.14f),
+            colours.surface,
+            lerp(colours.surface, colours.primary, 0.06f),
         )), GlassPanelShape),
         shape = GlassPanelShape,
         containerColor = Color.Transparent,
         tonalElevation = 0.dp,
         shadowElevation = 16.dp,
         border = BorderStroke(1.dp, Brush.linearGradient(listOf(
-            colors.primary.copy(alpha = 0.44f), colors.outlineVariant.copy(alpha = 0.64f),
+            colours.primary.copy(alpha = 0.44f), colours.outlineVariant.copy(alpha = 0.64f),
         ))),
         content = content,
     )

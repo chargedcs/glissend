@@ -58,7 +58,7 @@ internal fun GlissendTheme(wallpaperAccent: Boolean, content: @Composable () -> 
     }
     val dark = isSystemInDarkTheme()
     val base = if (dark) Night else Day
-    val colors = if (wallpaperAccent) {
+    val colours = if (wallpaperAccent) {
         val context = LocalContext.current
         val configuration = LocalConfiguration.current
         remember(context, configuration, dark) {
@@ -72,7 +72,7 @@ internal fun GlissendTheme(wallpaperAccent: Boolean, content: @Composable () -> 
             )
         }
     } else base
-    MaterialTheme(colorScheme = colors, typography = typography, content = content)
+    MaterialTheme(colorScheme = colours, typography = typography, content = content)
 }
 
 private fun inter(size: Int, leading: Int, weight: Int, opticalSize: Float, tracking: Float = 0f) =

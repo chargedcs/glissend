@@ -163,7 +163,7 @@ internal fun Inbox(
     val query = queryState.text.toString()
     val destination = ChatDestination(selected?.id, composing)
     val inboxScroll = rememberLazyListState()
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val density = LocalDensity.current
@@ -180,7 +180,7 @@ internal fun Inbox(
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     AnimatedContent(
         targetState = destination,
-        modifier = Modifier.fillMaxSize().background(colors.background).clipToBounds(),
+        modifier = Modifier.fillMaxSize().background(colours.background).clipToBounds(),
         transitionSpec = {
             val returning = !targetState.showsThread
             val ease = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
@@ -208,7 +208,7 @@ internal fun Inbox(
         }
 
         Box(
-            Modifier.fillMaxSize().background(colors.background)
+            Modifier.fillMaxSize().background(colours.background)
                 .then(if (active) Modifier else Modifier.clearAndSetSemantics {}),
         ) {
             Box(Modifier.fillMaxSize().hazeSource(haze)) {
@@ -241,7 +241,7 @@ internal fun Inbox(
                             Text(
                                 "Messages",
                                 style = type.displaySmall,
-                                color = colors.onBackground,
+                                color = colours.onBackground,
                                 modifier = Modifier.padding(start = 3.dp, bottom = 25.dp).semantics { heading() },
                             )
                         }
@@ -250,17 +250,17 @@ internal fun Inbox(
                                 Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, bottom = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text(if (searching) "Search results" else "Conversations", color = colors.onSurfaceVariant, style = type.labelMedium)
-                                Text(filtered.size.toString(), color = colors.onSurfaceVariant, style = type.labelMedium)
+                                Text(if (searching) "Search results" else "Conversations", color = colours.onSurfaceVariant, style = type.labelMedium)
+                                Text(filtered.size.toString(), color = colours.onSurfaceVariant, style = type.labelMedium)
                             }
                         }
                         if (error != null) item {
-                            Text(error, Modifier.padding(12.dp), color = colors.error, style = type.bodyMedium)
+                            Text(error, Modifier.padding(12.dp), color = colours.error, style = type.bodyMedium)
                         }
                         if (filtered.isEmpty() && error == null) item {
                             Text(
                                 if (searching) "No matching conversations" else "No conversations yet",
-                                color = colors.onBackground,
+                                color = colours.onBackground,
                                 style = type.titleMedium,
                                 modifier = Modifier.padding(12.dp),
                             )
@@ -284,7 +284,7 @@ internal fun Inbox(
 
             Box(
                 Modifier.fillMaxWidth().height(topInset + 120.dp).align(Alignment.TopCenter)
-                    .background(Brush.verticalGradient(listOf(colors.background.copy(alpha = 0.96f), colors.background.copy(alpha = 0.82f), Color.Transparent))),
+                    .background(Brush.verticalGradient(listOf(colours.background.copy(alpha = 0.96f), colours.background.copy(alpha = 0.82f), Color.Transparent))),
             )
             Column(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
@@ -296,14 +296,14 @@ internal fun Inbox(
                         GlassSurface(input, Modifier.size(49.dp), onClick = { if (active) onBack() }) { Glyph(Symbol.Back, "Back") }
                         Spacer(Modifier.width(13.dp))
                     } else {
-                        GlassSurface(input, tint = colors.surface.copy(alpha = 0.35f)) {
+                        GlassSurface(input, tint = colours.surface.copy(alpha = 0.35f)) {
                             Row(
                                 Modifier.sizeIn(minHeight = 42.dp).padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Glyph(Symbol.Mark, null, colors.primary)
+                                Glyph(Symbol.Mark, null, colours.primary)
                                 Spacer(Modifier.width(7.dp))
-                                Text("Glissend", color = colors.onBackground, style = type.titleMedium)
+                                Text("Glissend", color = colours.onBackground, style = type.titleMedium)
                             }
                         }
                     }
@@ -327,8 +327,8 @@ internal fun Inbox(
                                             onClick = { menu = false; onPickGroupPhoto?.invoke(group) },
                                         )
                                         if (photo != null && onRemoveGroupPhoto != null) DropdownMenuItem(
-                                            text = { Text("Remove group photo", color = colors.error) },
-                                            leadingIcon = { Glyph(Symbol.Delete, null, colors.error) },
+                                            text = { Text("Remove group photo", color = colours.error) },
+                                            leadingIcon = { Glyph(Symbol.Delete, null, colours.error) },
                                             onClick = { menu = false; onRemoveGroupPhoto(group) },
                                         )
                                     }
@@ -342,7 +342,7 @@ internal fun Inbox(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 displayTitle,
-                                color = colors.onBackground,
+                                color = colours.onBackground,
                                 style = type.headlineSmall,
                                 maxLines = if (compact) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -351,7 +351,7 @@ internal fun Inbox(
                             if (conversation != null && conversation.title != displayTitle && ',' !in conversation.title) {
                                 Text(
                                     conversation.title,
-                                    color = colors.onSurfaceVariant,
+                                    color = colours.onSurfaceVariant,
                                     style = type.labelMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -382,7 +382,7 @@ internal fun Inbox(
                 GlassSurface(
                     input = input,
                     modifier = Modifier.fillMaxWidth(),
-                    tint = colors.surface.copy(alpha = if (compact) 0.48f else 0.34f),
+                    tint = colours.surface.copy(alpha = if (compact) 0.48f else 0.34f),
                     shape = RoundedCornerShape(29.dp),
                 ) {
                     AnimatedContent(
@@ -407,12 +407,12 @@ internal fun Inbox(
                                 Modifier.fillMaxWidth().padding(start = 17.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Glyph(Symbol.Search, null, colors.onSurface)
+                                Glyph(Symbol.Search, null, colours.onSurface)
                                 Field(
                                     queryState, "Search conversations",
                                     Modifier.weight(1f).padding(start = 10.dp), singleLine = true,
                                     placeholder = if (compact) "Search" else "Search conversations",
-                                    placeholderColor = colors.onSurface,
+                                    placeholderColour = colours.onSurface,
                                 )
                                 Box(
                                     Modifier.size(48.dp).clip(CircleShape).clickable {
@@ -420,7 +420,7 @@ internal fun Inbox(
                                         searching = false
                                     },
                                     contentAlignment = Alignment.Center,
-                                ) { Glyph(Symbol.Close, "Close search", colors.onBackground) }
+                                ) { Glyph(Symbol.Close, "Close search", colours.onBackground) }
                             }
                             else -> Row(
                                 Modifier.fillMaxWidth().padding(6.dp),
@@ -433,16 +433,16 @@ internal fun Inbox(
                                     horizontalArrangement = if (compact) Arrangement.Center else Arrangement.Start,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Glyph(Symbol.Search, if (compact) "Search" else null, colors.onSurface)
+                                    Glyph(Symbol.Search, if (compact) "Search" else null, colours.onSurface)
                                     if (!compact) {
                                         Spacer(Modifier.width(10.dp))
-                                        Text("Search", style = type.bodyLarge, color = colors.onSurface, maxLines = 1)
+                                        Text("Search", style = type.bodyLarge, color = colours.onSurface, maxLines = 1)
                                     }
                                 }
                                 GlassSurface(
                                     input,
                                     modifier = if (compact) Modifier.weight(1f) else Modifier,
-                                    tint = colors.primary.copy(alpha = 0.22f),
+                                    tint = colours.primary.copy(alpha = 0.22f),
                                     onClick = onCompose,
                                 ) {
                                     Row(
@@ -450,10 +450,10 @@ internal fun Inbox(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         if (!compact) {
-                                            Glyph(Symbol.Compose, null, colors.primary)
+                                            Glyph(Symbol.Compose, null, colours.primary)
                                             Spacer(Modifier.width(8.dp))
                                         }
-                                        Text("New message", style = type.titleMedium, color = colors.onBackground)
+                                        Text("New message", style = type.titleMedium, color = colours.onBackground)
                                     }
                                 }
                             }
@@ -467,8 +467,8 @@ internal fun Inbox(
 
 @Composable
 private fun Atmosphere(modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val night = colors.background.red < 0.3f
+    val colours = MaterialTheme.colorScheme
+    val night = colours.background.red < 0.3f
     val top = if (night) Color(0xFF1B4670) else Color(0xFFB0CDE7)
     val lower = if (night) Color(0xFF15534F) else Color(0xFFB5E5DF)
     Box(modifier.drawWithCache {
@@ -491,11 +491,11 @@ private fun Atmosphere(modifier: Modifier) {
 
 @Composable
 private fun ConversationRow(conversation: Conversation, title: String, compact: Boolean, photo: Bitmap?, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-            .background(colors.surface.copy(alpha = if (conversation.unread) 0.64f else 0.27f))
+            .background(colours.surface.copy(alpha = if (conversation.unread) 0.64f else 0.27f))
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -504,8 +504,8 @@ private fun ConversationRow(conversation: Conversation, title: String, compact: 
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             val lines = if (compact) 2 else 1
-            Text(title, color = colors.onBackground, style = type.titleMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
-            Text(conversation.preview, color = colors.onSurfaceVariant, style = type.bodyMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
+            Text(title, color = colours.onBackground, style = type.titleMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
+            Text(conversation.preview, color = colours.onSurfaceVariant, style = type.bodyMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
             if (compact) Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -564,10 +564,10 @@ private fun Conversation.avatarPhoto(contacts: ContactNames?, groups: GroupPhoto
 
 @Composable
 private fun ConversationTime(conversation: Conversation) {
-    val colors = MaterialTheme.colorScheme
-    Text(timeLabel(conversation.time), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    val colours = MaterialTheme.colorScheme
+    Text(timeLabel(conversation.time), color = colours.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     if (conversation.unread) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(colors.primary).semantics { contentDescription = "Unread" })
+        Box(Modifier.size(7.dp).clip(CircleShape).background(colours.primary).semantics { contentDescription = "Unread" })
     }
 }
 
@@ -594,7 +594,7 @@ private fun Thread(
     chooseGroupNumber: ((Long, MmsGroupOptions) -> Unit)?,
     onDeleteMessage: ((TextMessage) -> Unit)?,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val scroll = rememberLazyListState()
     val newestKey = messages.firstOrNull()?.threadKey
@@ -637,9 +637,9 @@ private fun Thread(
                         Text(
                             message.body,
                             Modifier.widthIn(max = 305.dp).clip(shape)
-                                .background(if (message.outgoing) colors.primary else colors.surface)
+                                .background(if (message.outgoing) colours.primary else colours.surface)
                                 .padding(horizontal = 15.dp, vertical = 10.dp),
-                            color = if (message.outgoing) colors.onPrimary else colors.onSurface,
+                            color = if (message.outgoing) colours.onPrimary else colours.onSurface,
                             style = type.bodyLarge,
                         )
                     }
@@ -671,7 +671,7 @@ private fun Thread(
                         Text(
                             label,
                             Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
-                            color = colors.onSurfaceVariant,
+                            color = colours.onSurfaceVariant,
                             style = type.labelMedium,
                         )
                     }
@@ -692,15 +692,15 @@ private fun Thread(
 @Composable
 private fun MessageOptions(onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     Box {
         IconButton(onClick = { menu = true }) {
-            Glyph(Symbol.More, "Message options", colors.onSurfaceVariant)
+            Glyph(Symbol.More, "Message options", colours.onSurfaceVariant)
         }
         GlassMenu(expanded = menu, dismiss = { menu = false }) {
             DropdownMenuItem(
-                text = { Text("Delete message", color = colors.error) },
-                leadingIcon = { Glyph(Symbol.Delete, null, colors.error) },
+                text = { Text("Delete message", color = colours.error) },
+                leadingIcon = { Glyph(Symbol.Delete, null, colours.error) },
                 onClick = { menu = false; onDelete() },
             )
         }

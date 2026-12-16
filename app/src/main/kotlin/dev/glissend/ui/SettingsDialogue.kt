@@ -27,7 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun SettingsDialog(
+internal fun SettingsDialogue(
     wallpaperAccent: Boolean,
     onWallpaperAccentChange: (Boolean) -> Unit,
     contactNames: Boolean,
@@ -37,17 +37,17 @@ internal fun SettingsDialog(
     contactsDenied: Boolean,
     dismiss: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val heading = Modifier.semantics { heading() }
     AlertDialog(
         onDismissRequest = dismiss,
         shape = GlassPanelShape,
-        containerColor = glassPanelColor(),
+        containerColor = glassPanelColour(),
         title = { Text("Settings") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Accent colour", heading, color = colors.onSurfaceVariant, style = type.labelMedium)
+                Text("Accent colour", heading, color = colours.onSurfaceVariant, style = type.labelMedium)
                 Column(Modifier.selectableGroup()) {
                     for (wallpaper in listOf(false, true)) {
                         val selected = wallpaper == wallpaperAccent
@@ -58,20 +58,20 @@ internal fun SettingsDialog(
                         ) {
                             Text(
                                 if (wallpaper) "Wallpaper accent" else "Glissend green",
-                                Modifier.weight(1f).padding(end = 12.dp), color = colors.onSurface, style = type.bodyLarge,
+                                Modifier.weight(1f).padding(end = 12.dp), color = colours.onSurface, style = type.bodyLarge,
                             )
                             RadioButton(selected, onClick = null)
                         }
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colors.outlineVariant)
-                Text("Contacts", heading, color = colors.onSurfaceVariant, style = type.labelMedium)
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colours.outlineVariant)
+                Text("Contacts", heading, color = colours.onSurfaceVariant, style = type.labelMedium)
                 ContactSwitch("Contact names", contactNames, changeContactNames)
                 ContactSwitch("Contact photos", contactPhotos, changeContactPhotos)
                 if (contactsDenied) {
                     Text(
                         "Allow Contacts access in Android settings to show names and photos.",
-                        Modifier.padding(top = 8.dp), color = colors.onSurfaceVariant, style = type.bodyMedium,
+                        Modifier.padding(top = 8.dp), color = colours.onSurfaceVariant, style = type.bodyMedium,
                     )
                 }
             }
@@ -82,21 +82,21 @@ internal fun SettingsDialog(
 
 @Composable
 private fun ContactSwitch(label: String, checked: Boolean, change: (Boolean) -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label, Modifier.weight(1f).padding(end = 12.dp),
-            color = colors.onSurface, style = MaterialTheme.typography.bodyLarge,
+            color = colours.onSurface, style = MaterialTheme.typography.bodyLarge,
         )
         Switch(
             checked, onCheckedChange = null,
             colors = SwitchDefaults.colors(
-                uncheckedThumbColor = colors.onSurfaceVariant,
-                uncheckedTrackColor = colors.surface,
-                uncheckedBorderColor = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                uncheckedThumbColor = colours.onSurfaceVariant,
+                uncheckedTrackColor = colours.surface,
+                uncheckedBorderColor = colours.onSurfaceVariant.copy(alpha = 0.7f),
             ),
         )
     }
