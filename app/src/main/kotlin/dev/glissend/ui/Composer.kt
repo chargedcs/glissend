@@ -70,7 +70,7 @@ internal fun Composer(
     onResumeKeyboard: (() -> Unit)?,
     onSend: (String, String, Boolean) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     val localFields = remember(selected?.id) { ComposerFields(selected?.address.orEmpty()) }
     val editor = fields ?: localFields
     val address = editor.address
@@ -115,14 +115,14 @@ internal fun Composer(
                             .semantics { contentDescription = "Add another recipient" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("+", color = colors.primary, style = MaterialTheme.typography.headlineSmall)
+                        Text("+", color = colours.primary, style = MaterialTheme.typography.headlineSmall)
                     }
                     Box(
                         Modifier.size(48.dp).clip(CircleShape)
                             .clickable(enabled = !sending, onClick = pickRecipient),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Glyph(Symbol.Contact, "Choose recipient from contacts", colors.primary)
+                        Glyph(Symbol.Contact, "Choose recipient from contacts", colours.primary)
                     }
                 }
             }
@@ -141,7 +141,7 @@ internal fun Composer(
                 Modifier.size(48.dp).clip(CircleShape).clickable(enabled = !sending, onClick = pickPhoto),
                 contentAlignment = Alignment.Center,
             ) {
-                Glyph(Symbol.Photo, "Attach photo", colors.primary)
+                Glyph(Symbol.Photo, "Attach photo", colours.primary)
             }
             Field(
                 body, "Text message", Modifier.weight(1f).padding(start = 4.dp).focusRequester(bodyFocus),
@@ -151,23 +151,23 @@ internal fun Composer(
             )
             Box(
                 Modifier.size(48.dp).clip(CircleShape)
-                    .background(colors.primary.copy(alpha = if (canSend) 1f else 0.3f))
+                    .background(colours.primary.copy(alpha = if (canSend) 1f else 0.3f))
                     .clickable(enabled = canSend) {
                         onSend(recipient, body.text.toString(), keyboardVisible)
                     },
                 contentAlignment = Alignment.Center,
-            ) { Glyph(Symbol.Send, sendLabel, colors.onPrimary) }
+            ) { Glyph(Symbol.Send, sendLabel, colours.onPrimary) }
         }
         if (mms) {
             Text(
                 if (group) "Group MMS" else "MMS",
                 Modifier.padding(start = 4.dp, bottom = 5.dp),
-                color = colors.onSurfaceVariant,
+                color = colours.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium,
             )
         }
         if (error != null) {
-            Text(error, Modifier.padding(start = 4.dp, bottom = 5.dp), color = colors.error, style = MaterialTheme.typography.bodyMedium)
+            Text(error, Modifier.padding(start = 4.dp, bottom = 5.dp), color = colours.error, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -181,24 +181,24 @@ internal fun Field(
     singleLine: Boolean = false,
     enabled: Boolean = true,
     placeholder: String = hint,
-    placeholderColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    placeholderColour: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     inputTransformation: InputTransformation? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
     BasicTextField(
         state = state,
         enabled = enabled,
         inputTransformation = inputTransformation,
         modifier = modifier.sizeIn(minHeight = 46.dp).semantics { contentDescription = hint },
-        textStyle = style.copy(color = colors.onSurface),
+        textStyle = style.copy(color = colours.onSurface),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-        cursorBrush = SolidColor(colors.primary),
+        cursorBrush = SolidColor(colours.primary),
         decorator = { input ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (state.text.isEmpty()) Text(
-                    placeholder, color = placeholderColor, style = style,
+                    placeholder, color = placeholderColour, style = style,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 input()

@@ -64,4 +64,4 @@ See the [development guide](docs/development.md) for the Android SDK, signing, a
 
 ## Licence
 
-Glissend’s original code is dedicated to the public domain under the [Unlicense](UNLICENSE). The AOSP MMS codec, Haze Glass, and Gradle wrapper use [Apache 2.0](app/src/main/assets/licenses/Apache-2.0.txt). Inter uses the [SIL Open Font License](app/src/main/assets/licenses/Inter-OFL.txt). The APK includes the project license and the [third-party notices](app/src/main/assets/licenses/Third-party.txt).
+Glissend’s original code is dedicated to the public domain under the [Unlicense](UNLICENSE). The AOSP MMS codec, Haze Glass, and Gradle wrapper use [Apache 2.0](app/src/main/assets/licenses/Apache-2.0.txt). Inter uses the [SIL Open Font License](app/src/main/assets/licenses/Inter-OFL.txt). The APK includes the project licence and the [third-party notices](app/src/main/assets/licenses/Third-party.txt).

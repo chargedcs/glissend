@@ -50,7 +50,7 @@ private val imageDecoding = Dispatchers.IO.limitedParallelism(2)
 
 @Composable
 internal fun MmsImages(parts: List<Long>) {
-    val colors = MaterialTheme.colorScheme
+    val colours = MaterialTheme.colorScheme
     var visible by remember { mutableStateOf<Long?>(null) }
     LazyRow(
         modifier = Modifier.widthIn(max = 305.dp).padding(top = 5.dp),
@@ -59,7 +59,7 @@ internal fun MmsImages(parts: List<Long>) {
         items(parts, key = { it }) { part ->
             Box(
                 Modifier.size(width = 124.dp, height = 106.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(colors.surface)
+                    .clip(RoundedCornerShape(16.dp)).background(colours.surface)
                     .clickable { visible = part }
                     .semantics { contentDescription = "Open image attachment" },
                 contentAlignment = Alignment.Center,
@@ -73,7 +73,7 @@ internal fun MmsImages(parts: List<Long>) {
         Dialog(onDismissRequest = { visible = null }) {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                    .background(colors.surface).padding(12.dp),
+                    .background(colours.surface).padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(

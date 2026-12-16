@@ -9,7 +9,7 @@ database=/data/user/0/com.android.providers.telephony/databases/mmssms.db
 sql() { device "$primary" shell su 0 sqlite3 "$database"; }
 token=$(date +%s)
 target=2025550151
-neighbor=2025550152
+neighbour=2025550152
 body="GlissendDelete$token"
 kept="GlissendKeep$token"
 draft="GlissendDraft$token"
@@ -27,7 +27,7 @@ device "$primary" shell cmd role add-role-holder --user 0 "$role" "$app"
 device "$primary" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 start "$primary"
 device "$primary" emu sms send "$target" "$body" | tr -d '\r' | grep -qx OK
-device "$primary" emu sms send "$neighbor" "$kept" | tr -d '\r' | grep -qx OK
+device "$primary" emu sms send "$neighbour" "$kept" | tr -d '\r' | grep -qx OK
 wait_for_text "$primary" "$body"
 wait_for_text "$primary" "$kept"
 thread=$(sql <<SQL
@@ -59,7 +59,7 @@ counts() {
 SELECT (SELECT COUNT(*) FROM sms WHERE thread_id = $thread AND body = '$body') || ':' ||
        (SELECT COUNT(*) FROM pdu WHERE thread_id = $thread AND m_id = '$incoming') || ':' ||
        (SELECT COUNT(*) FROM part WHERE mid = $mms_id AND text = '$incoming') || ':' ||
-       (SELECT COUNT(*) FROM sms WHERE address = '$neighbor' AND body = '$kept') || ':' ||
+       (SELECT COUNT(*) FROM sms WHERE address = '$neighbour' AND body = '$kept') || ':' ||
        (SELECT COUNT(*) FROM sms WHERE thread_id = $thread AND body = '$locked' AND locked = 1) || ':' ||
        (SELECT COUNT(*) FROM sms WHERE thread_id = $thread AND body = '$late');
 SQL
@@ -158,7 +158,7 @@ SQL
   start "$primary"
   tap_text "$primary" "$replaced"
   wait_for_text "$primary" "$draft"
-  echo 'Verified individual SMS and MMS deletion, cancellation, preservation of locked and neighboring messages, and the draft after restart.'
+  echo 'Verified individual SMS and MMS deletion, cancellation, preservation of locked and neighbouring messages, and the draft after restart.'
   exit 0
 fi
 tap_text "$primary" 'Delete conversation'

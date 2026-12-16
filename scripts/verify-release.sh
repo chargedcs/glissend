@@ -2,7 +2,7 @@
 set -euo pipefail
 
 apk=${1:-app/build/outputs/apk/release/app-release-unsigned.apk}
-license="$(dirname -- "${BASH_SOURCE[0]}")/../UNLICENSE"
+licence="$(dirname -- "${BASH_SOURCE[0]}")/../UNLICENSE"
 "${ANDROID_HOME:?Use the repository Nix shell}/cmdline-tools/23.0/bin/apkanalyzer" manifest print "$apk" |
   python3 -I -c '
 import sys
@@ -59,11 +59,11 @@ private = {
 assert private_components <= private, f"Missing private components: {private_components - private}"
 
 with zipfile.ZipFile(sys.argv[1]) as apk:
-    project_license = Path(sys.argv[2]).read_bytes()
-    assert project_license, "The repository Unlicense is empty"
+    project_licence = Path(sys.argv[2]).read_bytes()
+    assert project_licence, "The repository Unlicense is empty"
     assert "assets/licenses/Unlicense.txt" in apk.namelist(), "Missing packaged Unlicense"
-    assert apk.read("assets/licenses/Unlicense.txt") == project_license, "Packaged Unlicense differs from the repository"
+    assert apk.read("assets/licenses/Unlicense.txt") == project_licence, "Packaged Unlicense differs from the repository"
     for name in ("Inter-OFL.txt", "Apache-2.0.txt", "Third-party.txt"):
-        assert apk.getinfo("assets/licenses/" + name).file_size > 0, f"Empty license file: {name}"
-print("Verified release component protection, permission allowlist, backup settings, and packaged license notices.")
-' "$apk" "$license"
+        assert apk.getinfo("assets/licenses/" + name).file_size > 0, f"Empty licence file: {name}"
+print("Verified release component protection, permission allowlist, backup settings, and packaged licence notices.")
+' "$apk" "$licence"
