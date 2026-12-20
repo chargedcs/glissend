@@ -4,7 +4,7 @@ Glissend is an original, privacy-first Android text messaging client with live r
 
 - Work on `master`. Commit only verified features, with both author and committer set to `Gemini <200291788+gemini-code-assist@users.noreply.github.com>` for the commit. Leave global Git identity alone.
 - Keep SDKs, Gradle caches, emulator state, samples, traces, and third-party reference captures local. Run `nix develop` from the Git checkout so ignored local artifacts stay out of the flake input. Use the shell without installing packages systemwide or changing NixOS configuration.
-- Keep release signing keys and passwords outside the repository. Publish only emulator screenshots with fictional messages.
+- Keep release signing keys and passwords outside the repository. The local personal release keystore lives at `~/.local/share/glissend/signing/` (`glissend-release.p12` and `password`); use `bash scripts/sign-release.sh [out.apk] [--install <serial>]` from `nix develop` when updating an authorized device, and never print or store signing secrets in the repository. Publish only emulator screenshots with fictional messages.
 - Use only disposable emulators and synthetic messages for testing. Every ADB command must use an explicit emulator serial. Do not connect or access a physical phone unless the user explicitly asks to try the app and authorizes that session.
 - Use the [Cuttlefish peer test](docs/project.md#peer-sms-emulator-test) to verify round-trip SMS between two guests. The test uses an isolated container and an SMS-only modem relay.
 - Use `scripts/smoke-mms-carrier.sh` on a disposable Android 13 AVD for the loopback stock MMS send and download control. Its carrier settings are restored after the test.

@@ -98,15 +98,14 @@ From the repository's Nix shell, assemble and inspect the unsigned APK.
 bash scripts/verify-release.sh
 ```
 
-The build produces `app/build/outputs/apk/release/app-release-unsigned.apk`. To distribute it or update a daily-use installation, sign it with your release keystore and verify the result. Keep the keystore and password outside the repository. Preserve the signing key so future updates can install over the existing app.
+The build produces `app/build/outputs/apk/release/app-release-unsigned.apk`. To sign it with the local personal release keystore at `~/.local/share/glissend/signing/` (outside the repository) and optionally install an in-place update on an authorized device, run:
 
 ```sh
-sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
-mkdir -p work/releases
-"$sdk_tools/apksigner" sign --ks /path/to/release.p12 --ks-key-alias glissend \
-  --out work/releases/glissend-release.apk app/build/outputs/apk/release/app-release-unsigned.apk
-"$sdk_tools/apksigner" verify --print-certs work/releases/glissend-release.apk
+bash scripts/sign-release.sh work/releases/glissend-0.2.0.apk
+bash scripts/sign-release.sh work/releases/glissend-0.2.0.apk --install <adb-serial>
 ```
+
+Override defaults with `GLISSEND_KEYSTORE`, `GLISSEND_KEYSTORE_PASS`, or `GLISSEND_KEY_ALIAS` if needed. The script verifies the unsigned APK, signs without printing the password, verifies the output certificate, and writes a `.sha256` checksum beside the APK. Preserve the signing key so future updates can install over the existing app.
 
 For a disposable emulator with the debug build already installed, you can also sign the release APK with the checkout's development key.
 
