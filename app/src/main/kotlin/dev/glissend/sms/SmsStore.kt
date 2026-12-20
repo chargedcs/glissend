@@ -55,6 +55,20 @@ private data class PendingSend(val timestamp: Long, val token: String, val parts
 internal data class SmsPage<T>(val items: List<T> = emptyList(), val hasOlder: Boolean = false)
 internal data class ConversationDeletion(val thread: Long, val sms: Map<Long, Long>, val mms: Map<Long, Long>)
 internal data class AcceptedSms(val target: NotificationTarget, val sender: String, val body: String)
+internal data class SharedLink(
+    val url: String,
+    val normalizedUrl: String,
+    val host: String,
+    val snippet: String,
+    val time: Long,
+    val outgoing: Boolean,
+)
+internal data class SharedAttachment(
+    val partId: Long,
+    val messageId: Long,
+    val time: Long,
+    val caption: String? = null,
+)
 
 internal class SmsStore(private val context: Context) {
     private val provider = context.contentResolver
@@ -161,6 +175,137 @@ internal class SmsStore(private val context: Context) {
         val multimedia = mms.messages(threadId, limit)
         val combined = (items.take(limit) + multimedia.items).sortedByDescending(TextMessage::time)
         return SmsPage(combined.take(limit), combined.size > limit || items.size > limit || multimedia.hasOlder)
+    }
+
+    fun findConversationByNumber(rawNumber: String, country: String): Conversation? {
+        if (!context.isDefaultSms()) return null
+        val number = dialablePhoneNumber(rawNumber) ?: return null
+        val addressUri = Uri.withAppendedPath(MmsSms.CONTENT_URI, "canonical-addresses")
+        val addressIds = buildSet {
+            provider.query(addressUri, arrayOf(ID, "address"), null, null, null)?.use { rows ->
+                while (rows.moveToNext()) {
+                    val candidate = rows.getString(1)?.let(::dialablePhoneNumber) ?: continue
+                    if (sameMmsNumber(number, candidate, country)) add(rows.getLong(0))
+                }
+            }
+        }
+        if (addressIds.isEmpty()) return null
+        val threadUri = android.provider.Telephony.Threads.CONTENT_URI.buildUpon().appendQueryParameter("simple", "true").build()
+        var matchedThread: Long? = null
+        provider.query(threadUri, arrayOf(ID, android.provider.Telephony.Threads.RECIPIENT_IDS), null, null, null)?.use { rows ->
+            while (rows.moveToNext()) {
+                val ids = rows.getString(1)?.split(' ')?.mapNotNull(String::toLongOrNull).orEmpty()
+                if (ids.size == 1 && ids[0] in addressIds) {
+                    matchedThread = rows.getLong(0)
+                    break
+                }
+            }
+        }
+        val threadId = matchedThread ?: return null
+        val latestSms = provider.query(
+            Sms.CONTENT_URI,
+            arrayOf(Sms.ADDRESS, Sms.BODY, Sms.DATE),
+            "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} != ?",
+            arrayOf(threadId.toString(), Sms.MESSAGE_TYPE_DRAFT.toString()),
+            "${Sms.DATE} DESC, $ID DESC",
+        )?.use { rows ->
+            if (rows.moveToFirst()) Conversation(
+                threadId,
+                rows.getString(0)?.takeIf(String::isNotBlank) ?: rawNumber,
+                rawNumber,
+                rows.getString(1).orEmpty(),
+                rows.getLong(2),
+            ) else null
+        }
+        return latestSms ?: Conversation(threadId, rawNumber, rawNumber, "", System.currentTimeMillis())
+    }
+
+    fun conversationLinks(threadId: Long): List<SharedLink> {
+        if (!context.isDefaultSms() || threadId <= 0L) return emptyList()
+        val texts = mutableListOf<Triple<Long, String, Boolean>>()
+        provider.query(
+            Sms.CONTENT_URI,
+            arrayOf(Sms.DATE, Sms.BODY, Sms.TYPE),
+            "${Sms.THREAD_ID} = ? AND ${Sms.TYPE} != ?",
+            arrayOf(threadId.toString(), Sms.MESSAGE_TYPE_DRAFT.toString()),
+            "${Sms.DATE} DESC, $ID DESC",
+        )?.use { rows ->
+            var count = 0
+            while (count < 500 && rows.moveToNext()) {
+                val body = rows.getString(1).orEmpty()
+                if (body.contains("://") || body.contains("www.", ignoreCase = true) || '.' in body) {
+                    texts.add(Triple(rows.getLong(0), body, rows.getInt(2) != Sms.MESSAGE_TYPE_INBOX))
+                }
+                count++
+            }
+        }
+        mms.textMessages(threadId).forEach { (time, pair) ->
+            val (body, outgoing) = pair
+            if (body.contains("://") || body.contains("www.", ignoreCase = true) || '.' in body) {
+                texts.add(Triple(time, body, outgoing))
+            }
+        }
+        val seen = mutableSetOf<String>()
+        val result = mutableListOf<SharedLink>()
+        for ((time, body, outgoing) in texts.sortedByDescending { it.first }) {
+            val matcher = android.util.Patterns.WEB_URL.matcher(body)
+            while (matcher.find()) {
+                val raw = matcher.group() ?: continue
+                if (raw.contains('@') && !raw.startsWith("http", ignoreCase = true)) continue
+                val normalized = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "https://$raw"
+                val parsed = runCatching { Uri.parse(normalized) }.getOrNull() ?: continue
+                if (parsed.scheme !in listOf("http", "https")) continue
+                val host = parsed.host?.removePrefix("www.")?.takeIf(String::isNotBlank) ?: continue
+                if ('.' !in host) continue
+                if (!seen.add(normalized)) continue
+                result.add(SharedLink(raw, normalized, host, body.trim().take(120), time, outgoing))
+            }
+        }
+        return result
+    }
+
+    fun conversationImageParts(threadId: Long): List<SharedAttachment> {
+        if (!context.isDefaultSms() || threadId <= 0L) return emptyList()
+        return mms.imageAttachments(threadId)
+    }
+
+    fun messagesByKeys(threadId: Long, keys: Set<String>): List<TextMessage> {
+        if (!context.isDefaultSms() || threadId <= 0L || keys.isEmpty()) return emptyList()
+        val smsIds = mutableSetOf<Long>()
+        val mmsIds = mutableSetOf<Long>()
+        for (key in keys) {
+            val parts = key.split(':')
+            if (parts.size != 3) continue
+            val id = parts[1].toLongOrNull() ?: continue
+            when (parts[0]) {
+                "sms" -> smsIds.add(id)
+                "mms" -> mmsIds.add(id)
+            }
+        }
+        val found = mutableListOf<TextMessage>()
+        if (smsIds.isNotEmpty()) {
+            val placeholders = smsIds.joinToString(",") { "?" }
+            provider.query(
+                Sms.CONTENT_URI,
+                arrayOf(ID, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.READ, Sms.LOCKED),
+                "${Sms.THREAD_ID} = ? AND $ID IN ($placeholders)",
+                (listOf(threadId.toString()) + smsIds.map(Long::toString)).toTypedArray(),
+                "${Sms.DATE} DESC",
+            )?.use { rows ->
+                while (rows.moveToNext()) {
+                    val type = rows.getInt(3)
+                    val outgoing = type != Sms.MESSAGE_TYPE_INBOX
+                    found.add(
+                        TextMessage(
+                            rows.getLong(0), rows.getString(1).orEmpty(), rows.getLong(2), outgoing,
+                            locked = rows.getInt(5) != 0,
+                        ),
+                    )
+                }
+            }
+        }
+        found.addAll(mms.messagesByIds(threadId, mmsIds))
+        return found.filter { it.pinKey() in keys }.sortedByDescending(TextMessage::time)
     }
 
     fun mmsConversationAfterDownload(id: Long): Conversation? =

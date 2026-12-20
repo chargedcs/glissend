@@ -77,7 +77,7 @@ SQL
   [[ $ui == *"$number"* && $ui != *"$fixture"* ]]
   tap_text "$primary" Settings
   tap_text "$primary" 'Contact names'
-  tap_text "$primary" Done
+  tap_text "$primary" Conversations
   allow=com.android.permissioncontroller:id/permission_allow_button
   wait_for_text "$primary" "$fixture"
   if [[ $mode == --search ]]; then
@@ -123,7 +123,7 @@ SQL
     tap_text "$primary" 'Close search'
     tap_text "$primary" Settings
     tap_text "$primary" 'Contact names'
-    tap_text "$primary" Done
+    tap_text "$primary" Conversations
     search glissendlocalfix
     wait_for_text "$primary" 'No matching conversations'
     ui=$(window "$primary")
@@ -157,11 +157,11 @@ SQL
   tap_text "$primary" 'Contact names'
   wait_for_text "$primary" "$allow"
   tap_text "$primary" "$allow"
-  tap_text "$primary" Done
+  tap_text "$primary" Conversations
   wait_for_text "$primary" "$fixture"
   tap_text "$primary" Settings
   tap_text "$primary" 'Contact names'
-  tap_text "$primary" Done
+  tap_text "$primary" Conversations
   wait_for_text "$primary" "$number"
   start "$primary"
   ui=$(window "$primary")

@@ -83,24 +83,16 @@ if [[ $mode == --message ]]; then
     local point
     point=$(window "$primary" | python3 -c '
 import re, sys, xml.etree.ElementTree as ET
-root = ET.parse(sys.stdin)
-parents = {child: node for node in root.iter() for child in node}
-for bubble in root.iter("node"):
-    if bubble.get("text") != sys.argv[1]:
-        continue
-    node = bubble
-    while node in parents:
-        node = parents[node]
-        options = [child for child in node.iter("node") if child.get("content-desc") == "Message options"]
-        if len(options) == 1:
-            left, top, right, bottom = map(int, re.findall(r"\d+", options[0].attrib["bounds"]))
-            print((left + right) // 2, (top + bottom) // 2)
-            raise SystemExit(0)
-        if options:
-            break
-raise SystemExit("Missing options on the selected message")
+for bubble in ET.parse(sys.stdin).iter("node"):
+    if bubble.get("text") == sys.argv[1]:
+        left, top, right, bottom = map(int, re.findall(r"\d+", bubble.attrib["bounds"]))
+        print((left + right) // 2, (top + bottom) // 2)
+        raise SystemExit(0)
+raise SystemExit("Missing selected message: " + sys.argv[1])
 ' "$1")
-    device "$primary" shell input tap $point
+    read -r mx my <<< "$point"
+    device "$primary" shell input swipe "$mx" "$my" "$mx" "$my" 750
+    wait_for_text "$primary" 'Delete message'
   }
   tap_message_options "$body"
   tap_text "$primary" 'Delete message'
@@ -161,6 +153,7 @@ SQL
   echo 'Verified individual SMS and MMS deletion, cancellation, preservation of locked and neighbouring messages, and the draft after restart.'
   exit 0
 fi
+tap_text "$primary" 'Conversation details'
 tap_text "$primary" 'Delete conversation'
 wait_for_text "$primary" 'Delete this conversation?'
 tap_text "$primary" Cancel
@@ -168,6 +161,7 @@ wait_for_text "$primary" "$draft"
 [[ $(counts) == 1:1:1:1:1:0 ]]
 device "$primary" shell run-as "$app" test -f "$cached"
 
+tap_text "$primary" 'Conversation details'
 tap_text "$primary" 'Delete conversation'
 window "$primary" | python3 -c '
 import sys, xml.etree.ElementTree as ET

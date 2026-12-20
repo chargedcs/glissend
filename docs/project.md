@@ -36,6 +36,14 @@ Glissend pairs glissando with send. It is a proposed one-word app name and has n
 - [x] Enable protected SMS and MMS entry points in the release APK. Verify WAP notice persistence, attachment download, group addressing and carrier-bound send and reply on a disposable Android emulator.
 - [x] Verify release role consent, offline startup and saved history, the APK manifest and notices, and a repeat offline build.
 
+- [x] Move navigation to a floating refractive glass bottom dock with Chats, Contacts, Settings, and a detached Search orb that expands smoothly across the full dock width, including hover, drag-scrub, velocity stretch, and chromatic dispersion.
+- [x] Apply the full Android dynamic wallpaper colour scheme (including the ambient background glows) when Wallpaper theme is enabled in Settings.
+- [x] Post incoming SMS and MMS notifications on a high-importance `incoming_messages` channel with messaging-style unlocked previews, sender attribution, and private lock-screen redaction.
+- [x] Provide a Contacts dock tab that lists Android contacts alphabetically and opens either an existing conversation or a ready-to-send thread, plus a Settings dock tab replacing the modal settings dialogue.
+- [x] Open a Conversation Profile screen when tapping the conversation header title, with local group renaming and group photo management, Android contact editor launch for single contacts, and refractive glass tabs for Links, Media, Pinned messages, and per-chat Wallpaper.
+- [x] Replace the per-message three-dots menu with a long-press refractive glass reaction and action overlay supporting bi-directional SMS/RCS reaction fallbacks, local message pinning, copying, and deletion.
+- [x] Add a single-person Call menu in the conversation header launching Android's dialler, render inline chat photos with natural aspect ratios and fanned multi-photo stacks, and open images in an edge-to-edge full-screen viewer with clear glass overlay controls.
+
 ## Implementation structure
 
 One Android module. Keep `ui` limited to the authored screens, glass and theme, and `sms` to Android role, provider and transport code. The platform provider owns carrier message history. Use app-local state only for private preferences, drafts and durable send bookkeeping where needed. Incoming and outgoing transport use Android telephony with explicitly scoped intents. Persist send requests before transmitting, track parts, and avoid automatically resending a message whose outcome is unknown.
@@ -165,6 +173,23 @@ On Android 13, the scroll fixture also covers back-to-back sends with the keyboa
 The Android 13 emulator loaded the launcher icon as an adaptive drawable, rendered its navy background and mint bubble, and tinted the monochrome layer while preserving the transparent paper-plane cutout. [Android adaptive icon guidance](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive)
 
 The Android 13 settings fixture verified that both accent choices survive a restart. Light and dark captures showed the wallpaper accent on the Settings controls and inbox accents. All settings rows and Done remained visible at 320 dp and 200% text size. [Android Material dynamic colour](https://developer.android.com/develop/ui/compose/designsystems/material3#dynamic_color)
+
+## Dock, profile, reactions, and media update
+
+- **Refractive glass bottom dock**: Replaced the old search-and-compose bottom bar with a floating glass capsule (`Chats`, `Contacts`, `Settings`) paired with a detached trailing `Search` orb that morphs smoothly across the full dock width when opened. The lens droplet tracks pointer hover, touch drag-scrubbing, and horizontal velocity stretch over the dock labels, with a soft bottom scroll-edge fade and frosted backing for legibility in light and dark themes.
+- **Full wallpaper theme**: Switching to `Wallpaper theme` in Settings now applies Android's full dynamic dark/light colour scheme and derives the ambient background glows from the theme palette rather than keeping Glissend's teal/green glows.
+- **Unlocked notification previews**: Incoming SMS and MMS notifications migrate from the legacy channel to a high-importance `incoming_messages` channel using `CATEGORY_MESSAGE` and `MessagingStyle` so unlocked heads-up previews show the sender and message text while keeping lock-screen content redacted under `VISIBILITY_PRIVATE`.
+- **Contacts & Settings tabs**: Contacts lists Android directory entries sorted alphabetically and opens either the matching conversation or an empty thread ready to send. Settings replaces the modal dialogue as a full dock tab.
+- **Conversation profile & Call menu**: Tapping the conversation header opens the profile screen with a group photo context menu (moved from the thread header), local group renaming, Android contact editor launch for single contacts, a single-person Call menu in the thread header, and four refractive glass tabs (`Links`, `Media`, `Pinned`, `Wallpaper`) for per-chat links, attachments, local pinned messages, and chat-specific gradient or photo wallpapers.
+- **Long-press actions & reactions**: Removed the per-message three-dots button. Pressing and holding any message opens a frosted glass reaction and action overlay with quick and expanded emoji pickers, Pin/Unpin, Copy, and Delete. Outgoing and incoming SMS/RCS fallback reaction messages (for text and media) are encoded and parsed into floating glass reaction badges.
+- **Inline photos & full-screen viewer**: Single inline photos preserve natural aspect ratio without a bubble frame, multi-photo messages render as a swipeable fanned stack, and tapping any photo opens an edge-to-edge full-screen viewer with pinch/double-tap zoom, vertical drag dismiss, and clear glass overlay controls.
+
+### Verification
+
+- Offline debug and release builds, `lintDebug`, `lintRelease`, R8 shrinking, and `bash scripts/verify-release.sh` passed with zero added permissions, the unchanged export allowlist, and packaged licences intact.
+- Passed on the disposable API 36 emulator (`emulator-5554`, host GPU): `smoke-ui.sh` (default and `--large-text` at 320 dp / 200% font scale), `smoke-settings.sh`, `smoke-notifications.sh`, `smoke-sms.sh`, `smoke-contacts.sh` (picker, `--names`, `--search`), `smoke-drafts.sh`, `smoke-delete.sh` (conversation via Profile and `--message` via long-press), `smoke-thread-times.sh`, `smoke-thread-scroll.sh`, `smoke-avatars.sh`, and the new `smoke-features.sh` covering dock tabs, Contacts navigation, outgoing/incoming reactions, pinning, chat wallpaper, single-person Call menu absence on groups, and local group rename.
+- Verified an unlocked heads-up notification banner visually on the Home screen showing the sender and message preview on the `incoming_messages` channel (`mImportance=4`, legacy `incoming_sms` deleted).
+- Visually reviewed dark, light, scrolled dock, expanded Search, Contacts, Settings, Wallpaper theme (confirming zero green/teal background glow), thread reaction badges, long-press action overlay, profile tabs, and wallpaper swatch captures at normal font scale (`1.0`).
 
 ## Dual-SIM compatibility
 

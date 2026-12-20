@@ -52,6 +52,7 @@ bash scripts/smoke-thread-times.sh emulator-5554
 bash scripts/smoke-thread-scroll.sh emulator-5554
 bash scripts/smoke-settings.sh emulator-5554
 bash scripts/smoke-avatars.sh emulator-5554
+bash scripts/smoke-features.sh emulator-5554
 ```
 
 The debug demo uses fictional conversations and sends within app memory. Its large-text check runs at 320 dp and 200% text size, then restores the emulator's display settings. The UI and SMS tests use a disposable AVD whose name starts with `glissend-`. The SMS test covers default-role changes, receipt via the emulator console and submission via Android’s virtual modem. Debug and release builds support Android's SMS role. See [the implementation checklist](project.md) and [the Liquid Glass research](liquid-glass.md).

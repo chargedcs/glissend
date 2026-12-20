@@ -1,9 +1,12 @@
 package dev.glissend.ui
 
-import android.text.format.DateUtils
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
+import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
@@ -14,9 +17,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -45,20 +52,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,27 +75,39 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeSourceRetention
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import dev.glissend.sms.MmsGroupOptions
+import dev.glissend.sms.ChatWallpaper
+import dev.glissend.sms.ContactDirectoryEntry
 import dev.glissend.sms.ContactNames
 import dev.glissend.sms.GroupPhotos
+import dev.glissend.sms.MessageReaction
+import dev.glissend.sms.MmsGroupOptions
+import dev.glissend.sms.SharedAttachment
+import dev.glissend.sms.SharedLink
+import dev.glissend.sms.dialablePhoneNumber
+import dev.glissend.sms.pinKey
+import dev.glissend.sms.resolveThreadReactions
+import kotlinx.coroutines.delay
 
 internal data class Conversation(
     val id: Long,
@@ -113,6 +131,8 @@ internal data class TextMessage(
     val downloadable: Boolean = false,
     val imageParts: List<Long> = emptyList(),
     val locked: Boolean = false,
+    val senderAddress: String? = null,
+    val captionlessMedia: Boolean = false,
 )
 
 private data class ChatDestination(val threadId: Long?, val composing: Boolean) {
@@ -149,15 +169,50 @@ internal fun Inbox(
     chooseGroupNumber: ((Long, MmsGroupOptions) -> Unit)? = null,
     onDeleteConversation: (() -> Unit)? = null,
     onDeleteMessage: ((TextMessage) -> Unit)? = null,
+    onReact: ((TextMessage, String, Boolean) -> Unit)? = null,
     contactNames: ContactNames? = null,
-    onSettings: (() -> Unit)? = null,
     contactPhotos: ContactNames? = null,
     groupPhotos: GroupPhotos? = null,
     groupPhotoRevision: Int = 0,
     onPickGroupPhoto: ((String) -> Unit)? = null,
     onRemoveGroupPhoto: ((String) -> Unit)? = null,
+    directoryContacts: List<ContactDirectoryEntry> = emptyList(),
+    contactsPermissionGranted: Boolean = true,
+    onRequestContactsPermission: (() -> Unit)? = null,
+    onOpenContact: ((ContactDirectoryEntry) -> Unit)? = null,
+    wallpaperAccent: Boolean = false,
+    onWallpaperAccentChange: ((Boolean) -> Unit)? = null,
+    showContactNames: Boolean = false,
+    onChangeContactNames: ((Boolean) -> Unit)? = null,
+    showContactPhotos: Boolean = true,
+    onChangeContactPhotos: ((Boolean) -> Unit)? = null,
+    contactsDenied: Boolean = false,
+    onCall: ((String) -> Unit)? = null,
+    onEditContact: ((String) -> Unit)? = null,
+    groupNameProvider: ((Conversation) -> String?)? = null,
+    onRenameGroup: ((Conversation, String?) -> Unit)? = null,
+    pinnedKeys: Set<String> = emptySet(),
+    pinnedMessages: List<TextMessage> = emptyList(),
+    onTogglePin: ((TextMessage) -> Unit)? = null,
+    sharedLinks: List<SharedLink> = emptyList(),
+    sharedAttachments: List<SharedAttachment> = emptyList(),
+    onOpenLink: ((String) -> Unit)? = null,
+    chatWallpaper: ChatWallpaper = ChatWallpaper.Default,
+    chatWallpaperPhoto: Bitmap? = null,
+    onSelectWallpaperPreset: ((String?) -> Unit)? = null,
+    onPickWallpaperPhoto: (() -> Unit)? = null,
+    onClearWallpaper: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    var activeTab by remember { mutableStateOf(DockTab.Conversations) }
     var searching by remember { mutableStateOf(false) }
+    var profileOpen by remember(selected?.id) { mutableStateOf(false) }
+    var viewerRequest by remember { mutableStateOf<ViewerMediaRequest?>(null) }
+    var actionMessage by remember(selected?.id) { mutableStateOf<TextMessage?>(null) }
+    var callMenuOpen by remember(selected?.id) { mutableStateOf(false) }
+    var jumpPinKey by remember(selected?.id) { mutableStateOf<String?>(null) }
+    var highlightedPinKey by remember(selected?.id) { mutableStateOf<String?>(null) }
+
     val localSearch = remember { TextFieldState() }
     val queryState = searchField ?: localSearch
     val query = queryState.text.toString()
@@ -170,307 +225,497 @@ internal fun Inbox(
     val compact = LocalConfiguration.current.screenWidthDp.dp <=
         with(density) { type.bodyLarge.fontSize.toDp() * 20 }
 
-    BackHandler(destination.showsThread || searching) {
-        if (destination.showsThread) onBack() else {
-            searching = false
-            queryState.clearText()
+    LaunchedEffect(highlightedPinKey) {
+        if (highlightedPinKey != null) {
+            delay(1800)
+            highlightedPinKey = null
+        }
+    }
+
+    BackHandler(
+        viewerRequest != null || actionMessage != null || profileOpen ||
+            destination.showsThread || searching || activeTab != DockTab.Conversations,
+    ) {
+        when {
+            viewerRequest != null -> viewerRequest = null
+            actionMessage != null -> actionMessage = null
+            profileOpen -> profileOpen = false
+            destination.showsThread -> onBack()
+            searching -> {
+                searching = false
+                queryState.clearText()
+            }
+            activeTab != DockTab.Conversations -> activeTab = DockTab.Conversations
         }
     }
 
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-    AnimatedContent(
-        targetState = destination,
-        modifier = Modifier.fillMaxSize().background(colours.background).clipToBounds(),
-        transitionSpec = {
-            val returning = !targetState.showsThread
-            val ease = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
-            val slide = tween<IntOffset>(320, easing = ease)
-            val enter = slideInHorizontally(slide) { direction * if (returning) -it / 12 else it }
-            val exit = slideOutHorizontally(slide) { direction * if (returning) it else -it / 12 }
-            (enter togetherWith exit).using(null).apply {
-                targetContentZIndex = if (returning) -1f else 1f
-            }
-        },
-        label = "Conversation navigation",
-    ) { screen ->
-        val active = screen == destination
-        val showingThread = screen.showsThread
-        val current = ChatSnapshot(selected, messages, composerFields)
-        var outgoing by remember { mutableStateOf(current) }
-        // The departing thread keeps its own history while the next screen loads.
-        if (active) SideEffect { outgoing = current }
-        val (conversation, history, fields) = if (active) current else outgoing
-        var headerHeight by remember { mutableIntStateOf(0) }
-        var dockHeight by remember { mutableIntStateOf(0) }
-        val haze = rememberHazeState()
-        val input = remember(haze) {
-            HazeInput.Sources(state = haze, retention = HazeSourceRetention.ClearWhenUnavailable)
-        }
-
-        Box(
-            Modifier.fillMaxSize().background(colours.background)
-                .then(if (active) Modifier else Modifier.clearAndSetSemantics {}),
-        ) {
-            Box(Modifier.fillMaxSize().hazeSource(haze)) {
-                Atmosphere(Modifier.fillMaxSize())
-                if (showingThread) {
-                    Thread(
-                        history,
-                        Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
-                        maxOf(topInset + 90.dp, with(density) { headerHeight.toDp() } + 16.dp),
-                        maxOf(96.dp, with(density) { dockHeight.toDp() } + 8.dp),
-                        loadOlderMessages,
-                        downloadMms,
-                        groupChoices,
-                        chooseGroupNumber,
-                        onDeleteMessage?.takeIf { active },
-                    )
-                } else {
-                    val filtered = remember(conversations, query) {
-                        conversations.filter {
-                            searchField != null || query.isBlank() || it.title.contains(query, ignoreCase = true) ||
-                                it.address.contains(query, ignoreCase = true) || it.preview.contains(query, ignoreCase = true)
-                        }
-                    }
-                    LazyColumn(
-                        state = inboxScroll,
-                        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                        contentPadding = PaddingValues(start = 21.dp, end = 21.dp, top = topInset + 77.dp, bottom = 100.dp),
-                    ) {
-                        item(key = "inbox-heading") {
-                            Text(
-                                "Messages",
-                                style = type.displaySmall,
-                                color = colours.onBackground,
-                                modifier = Modifier.padding(start = 3.dp, bottom = 25.dp).semantics { heading() },
-                            )
-                        }
-                        item {
-                            Row(
-                                Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, bottom = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(if (searching) "Search results" else "Conversations", color = colours.onSurfaceVariant, style = type.labelMedium)
-                                Text(filtered.size.toString(), color = colours.onSurfaceVariant, style = type.labelMedium)
-                            }
-                        }
-                        if (error != null) item {
-                            Text(error, Modifier.padding(12.dp), color = colours.error, style = type.bodyMedium)
-                        }
-                        if (filtered.isEmpty() && error == null) item {
-                            Text(
-                                if (searching) "No matching conversations" else "No conversations yet",
-                                color = colours.onBackground,
-                                style = type.titleMedium,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                        items(filtered, key = { it.id }) { conversation ->
-                            val title = conversation.displayTitle(contactNames)
-                            ConversationRow(
-                                conversation, title, compact,
-                                conversation.avatarPhoto(contactPhotos, groupPhotos, groupPhotoRevision),
-                            ) { if (active) onSelect(conversation) }
-                            Spacer(Modifier.height(5.dp))
-                        }
-                        if (loadOlderConversations != null) item {
-                            TextButton(onClick = loadOlderConversations, modifier = Modifier.fillMaxWidth()) {
-                                Text("Load older conversations")
-                            }
-                        }
-                    }
+    Box(Modifier.fillMaxSize().background(colours.background)) {
+        AnimatedContent(
+            targetState = destination,
+            modifier = Modifier.fillMaxSize().background(colours.background).clipToBounds(),
+            transitionSpec = {
+                val returning = !targetState.showsThread
+                val ease = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+                val slide = tween<IntOffset>(320, easing = ease)
+                val enter = slideInHorizontally(slide) { direction * if (returning) -it / 12 else it }
+                val exit = slideOutHorizontally(slide) { direction * if (returning) it else -it / 12 }
+                (enter togetherWith exit).using(null).apply {
+                    targetContentZIndex = if (returning) -1f else 1f
                 }
+            },
+            label = "Conversation navigation",
+        ) { screen ->
+            val active = screen == destination
+            val showingThread = screen.showsThread
+            val current = ChatSnapshot(selected, messages, composerFields)
+            var outgoing by remember { mutableStateOf(current) }
+            if (active) SideEffect { outgoing = current }
+            val (conversation, history, fields) = if (active) current else outgoing
+            val resolvedThread = remember(history) { resolveThreadReactions(history) }
+            var headerHeight by remember { mutableIntStateOf(0) }
+            var dockHeight by remember { mutableIntStateOf(0) }
+            val haze = rememberHazeState()
+            val input = remember(haze) {
+                HazeInput.Sources(state = haze, retention = HazeSourceRetention.ClearWhenUnavailable)
             }
 
             Box(
-                Modifier.fillMaxWidth().height(topInset + 120.dp).align(Alignment.TopCenter)
-                    .background(Brush.verticalGradient(listOf(colours.background.copy(alpha = 0.96f), colours.background.copy(alpha = 0.82f), Color.Transparent))),
-            )
-            Column(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 17.dp)
-                    .onSizeChanged { headerHeight = it.height },
+                Modifier.fillMaxSize().background(colours.background),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .then(if (active && !profileOpen && viewerRequest == null && actionMessage == null) Modifier else Modifier.clearAndSetSemantics {}),
+                ) {
+                    Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                    Atmosphere(Modifier.fillMaxSize())
                     if (showingThread) {
-                        GlassSurface(input, Modifier.size(49.dp), onClick = { if (active) onBack() }) { Glyph(Symbol.Back, "Back") }
-                        Spacer(Modifier.width(13.dp))
-                    } else {
-                        GlassSurface(input, tint = colours.surface.copy(alpha = 0.35f)) {
-                            Row(
-                                Modifier.sizeIn(minHeight = 42.dp).padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Glyph(Symbol.Mark, null, colours.primary)
-                                Spacer(Modifier.width(7.dp))
-                                Text("Glissend", color = colours.onBackground, style = type.titleMedium)
-                            }
+                        if (conversation != null && chatWallpaper !is ChatWallpaper.Default) {
+                            ChatWallpaperBackdrop(chatWallpaper, chatWallpaperPhoto, Modifier.fillMaxSize())
                         }
-                    }
-                    if (showingThread) {
-                        val displayTitle = conversation?.displayTitle(contactNames) ?: "New message"
-                        if (conversation != null) {
-                            val photo = conversation.avatarPhoto(contactPhotos, groupPhotos, groupPhotoRevision)
-                            val group = groupPhotos?.key(conversation)
-                            if (group != null) {
-                                var menu by remember(group) { mutableStateOf(false) }
-                                Box {
-                                    GlassSurface(input, Modifier.size(48.dp).semantics {
-                                        contentDescription = "Group photo options"
-                                    }, onClick = if (active && onPickGroupPhoto != null) { { menu = true } } else null) {
-                                        Avatar(conversation, displayTitle, photo, Modifier.size(36.dp))
+                        Thread(
+                            input = input,
+                            messages = resolvedThread.visibleMessages,
+                            reactionsByKey = resolvedThread.reactionsByMessageKey,
+                            pinnedKeys = pinnedKeys,
+                            highlightedPinKey = highlightedPinKey,
+                            jumpToPinKey = jumpPinKey,
+                            onJumpConsumed = { jumpPinKey = null },
+                            modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
+                            headerHeight = maxOf(topInset + 90.dp, with(density) { headerHeight.toDp() } + 16.dp),
+                            footerHeight = maxOf(96.dp, with(density) { dockHeight.toDp() } + 8.dp),
+                            loadOlderMessages = loadOlderMessages,
+                            downloadMms = downloadMms,
+                            groupChoices = groupChoices,
+                            chooseGroupNumber = chooseGroupNumber,
+                            canToggleReaction = onReact != null && conversation != null && conversation.address.isNotEmpty(),
+                            onToggleReaction = { msg, emoji ->
+                                val alreadyMine = resolvedThread.reactionsByMessageKey[msg.threadKey]
+                                    ?.any { it.outgoing && it.emoji == emoji } == true
+                                onReact?.invoke(msg, emoji, alreadyMine)
+                            },
+                            onOpenViewer = { partIds, index, caption ->
+                                viewerRequest = ViewerMediaRequest(partIds, index, caption)
+                            },
+                            onLongPressMessage = { message ->
+                                if (active) actionMessage = message
+                            },
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = activeTab,
+                            transitionSpec = {
+                                (fadeIn(tween(180)) togetherWith fadeOut(tween(120)))
+                            },
+                            label = "Dock tab switch",
+                        ) { tab ->
+                            when (tab) {
+                                DockTab.Conversations -> {
+                                    val filtered = remember(conversations, query) {
+                                        conversations.filter {
+                                            searchField != null || query.isBlank() || it.title.contains(query, ignoreCase = true) ||
+                                                it.address.contains(query, ignoreCase = true) || it.preview.contains(query, ignoreCase = true)
+                                        }
                                     }
-                                    GlassMenu(menu && active && onPickGroupPhoto != null, dismiss = { menu = false }) {
-                                        DropdownMenuItem(
-                                            text = { Text(if (photo == null) "Add group photo" else "Change group photo") },
-                                            leadingIcon = { Glyph(Symbol.Photo, null) },
-                                            onClick = { menu = false; onPickGroupPhoto?.invoke(group) },
-                                        )
-                                        if (photo != null && onRemoveGroupPhoto != null) DropdownMenuItem(
-                                            text = { Text("Remove group photo", color = colours.error) },
-                                            leadingIcon = { Glyph(Symbol.Delete, null, colours.error) },
-                                            onClick = { menu = false; onRemoveGroupPhoto(group) },
-                                        )
+                                    LazyColumn(
+                                        state = inboxScroll,
+                                        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                                        contentPadding = PaddingValues(start = 21.dp, end = 21.dp, top = topInset + 77.dp, bottom = 112.dp),
+                                    ) {
+                                        item(key = "inbox-heading") {
+                                            Text(
+                                                "Messages",
+                                                style = type.displaySmall,
+                                                color = colours.onBackground,
+                                                modifier = Modifier.padding(start = 3.dp, bottom = 25.dp).semantics { heading() },
+                                            )
+                                        }
+                                        item {
+                                            Row(
+                                                Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, bottom = 10.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    if (searching) "Search results" else "Conversations",
+                                                    color = colours.onSurfaceVariant,
+                                                    style = type.labelMedium,
+                                                )
+                                                Text(filtered.size.toString(), color = colours.onSurfaceVariant, style = type.labelMedium)
+                                            }
+                                        }
+                                        if (error != null) item {
+                                            Text(error, Modifier.padding(12.dp), color = colours.error, style = type.bodyMedium)
+                                        }
+                                        if (filtered.isEmpty() && error == null) item {
+                                            Text(
+                                                if (searching) "No matching conversations" else "No conversations yet",
+                                                color = colours.onBackground,
+                                                style = type.titleMedium,
+                                                modifier = Modifier.padding(12.dp),
+                                            )
+                                        }
+                                        items(filtered, key = { it.id }) { conversation ->
+                                            val title = conversation.displayTitle(contactNames, groupNameProvider)
+                                            ConversationRow(
+                                                conversation, title, compact,
+                                                conversation.avatarPhoto(contactPhotos, groupPhotos, groupPhotoRevision),
+                                            ) { if (active) onSelect(conversation) }
+                                            Spacer(Modifier.height(5.dp))
+                                        }
+                                        if (loadOlderConversations != null) item {
+                                            TextButton(onClick = loadOlderConversations, modifier = Modifier.fillMaxWidth()) {
+                                                Text("Load older conversations")
+                                            }
+                                        }
                                     }
                                 }
-                                Spacer(Modifier.width(9.dp))
-                            } else if (photo != null) {
-                                Avatar(conversation, displayTitle, photo, Modifier.size(36.dp))
-                                Spacer(Modifier.width(11.dp))
+                                DockTab.Contacts -> {
+                                    ContactsTab(
+                                        contacts = directoryContacts,
+                                        contactPhotos = contactPhotos,
+                                        hasPermission = contactsPermissionGranted,
+                                        query = query,
+                                        searching = searching,
+                                        topPadding = topInset + 77.dp,
+                                        compact = compact,
+                                        onRequestPermission = { onRequestContactsPermission?.invoke() },
+                                        onOpenContact = { entry -> if (active) onOpenContact?.invoke(entry) },
+                                    )
+                                }
+                                DockTab.Settings -> {
+                                    SettingsTab(
+                                        wallpaperAccent = wallpaperAccent,
+                                        onWallpaperAccentChange = { onWallpaperAccentChange?.invoke(it) },
+                                        contactNames = showContactNames,
+                                        changeContactNames = { onChangeContactNames?.invoke(it) },
+                                        contactPhotos = showContactPhotos,
+                                        changeContactPhotos = { onChangeContactPhotos?.invoke(it) },
+                                        contactsDenied = contactsDenied,
+                                        topPadding = topInset + 77.dp,
+                                    )
+                                }
                             }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                displayTitle,
-                                color = colours.onBackground,
-                                style = type.headlineSmall,
-                                maxLines = if (compact) 2 else 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.semantics { heading() },
-                            )
-                            if (conversation != null && conversation.title != displayTitle && ',' !in conversation.title) {
-                                Text(
-                                    conversation.title,
-                                    color = colours.onSurfaceVariant,
-                                    style = type.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (conversation != null && onDeleteConversation != null) {
-                            Spacer(Modifier.width(9.dp))
-                            GlassSurface(input, Modifier.size(49.dp), onClick = onDeleteConversation) {
-                                Glyph(Symbol.Delete, "Delete conversation")
-                            }
-                        }
-                    } else if (onSettings != null) {
-                        Spacer(Modifier.weight(1f))
-                        GlassSurface(input, Modifier.size(49.dp), onClick = onSettings) {
-                            Glyph(Symbol.Settings, "Settings")
                         }
                     }
                 }
 
-            }
+                // Soft top scroll-edge gradient
+                Box(
+                    Modifier.fillMaxWidth().height(topInset + 118.dp).align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.78f else 0.96f),
+                                    colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.48f else 0.84f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
 
-            if (conversation?.address != "") Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()
-                    .onSizeChanged { dockHeight = it.height }
-                    .padding(horizontal = 21.dp, vertical = 12.dp),
-            ) {
-                GlassSurface(
-                    input = input,
-                    modifier = Modifier.fillMaxWidth(),
-                    tint = colours.surface.copy(alpha = if (compact) 0.48f else 0.34f),
-                    shape = RoundedCornerShape(29.dp),
+                // Floating top bar
+                Column(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
+                        .padding(start = 24.dp, end = 24.dp, top = 17.dp)
+                        .onSizeChanged { headerHeight = it.height },
                 ) {
-                    AnimatedContent(
-                        targetState = when { showingThread -> 2; searching -> 1; else -> 0 },
-                        transitionSpec = {
-                            (fadeIn(tween(durationMillis = 145, delayMillis = 70)) togetherWith
-                                fadeOut(tween(durationMillis = 85))).using(
-                                SizeTransform(clip = false) { _, _ ->
-                                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium)
-                                },
-                            )
-                        },
-                        contentAlignment = Alignment.BottomEnd,
-                        label = "Composer",
-                    ) { mode ->
-                        when (mode) {
-                            2 -> Composer(
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showingThread) {
+                            GlassSurface(input, Modifier.size(49.dp), onClick = { if (active) onBack() }) {
+                                Glyph(Symbol.Back, "Back")
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            val displayTitle = conversation?.displayTitle(contactNames, groupNameProvider) ?: "New message"
+                            val isSingle = conversation != null && ',' !in conversation.address
+                            val dialNumber = if (isSingle) dialablePhoneNumber(conversation.address) else null
+
+                            Row(
+                                Modifier.weight(1f)
+                                    .clip(GlassPill)
+                                    .then(
+                                        if (conversation != null) {
+                                            Modifier.clickable(role = Role.Button) {
+                                                if (active) profileOpen = true
+                                            }.semantics { contentDescription = "Conversation details" }
+                                        } else Modifier,
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (conversation != null) {
+                                    val photo = conversation.avatarPhoto(contactPhotos, groupPhotos, groupPhotoRevision)
+                                    Avatar(conversation, displayTitle, photo, Modifier.size(38.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        displayTitle,
+                                        color = colours.onBackground,
+                                        style = type.headlineSmall,
+                                        maxLines = if (compact) 2 else 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.semantics { heading() },
+                                    )
+                                    if (conversation != null && conversation.title != displayTitle && ',' !in conversation.title) {
+                                        Text(
+                                            conversation.title,
+                                            color = colours.onSurfaceVariant,
+                                            style = type.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (conversation != null && dialNumber != null && onCall != null) {
+                                Spacer(Modifier.width(9.dp))
+                                Box {
+                                    GlassSurface(input, Modifier.size(49.dp), onClick = { if (active) callMenuOpen = true }) {
+                                        Glyph(Symbol.Call, "Call")
+                                    }
+                                    GlassMenu(expanded = callMenuOpen && active, dismiss = { callMenuOpen = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Call $dialNumber") },
+                                            leadingIcon = { Glyph(Symbol.Call, null, colours.primary) },
+                                            onClick = {
+                                                callMenuOpen = false
+                                                onCall(dialNumber)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            GlassSurface(input, tint = colours.surface.copy(alpha = 0.35f)) {
+                                Row(
+                                    Modifier.sizeIn(minHeight = 42.dp).padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Glyph(Symbol.Mark, null, colours.primary)
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("Glissend", color = colours.onBackground, style = type.titleMedium)
+                                }
+                            }
+                            if (activeTab != DockTab.Settings) {
+                                Spacer(Modifier.weight(1f))
+                                GlassSurface(
+                                    input,
+                                    Modifier.size(49.dp),
+                                    tint = colours.primary.copy(alpha = 0.28f),
+                                    onClick = { if (active) onCompose() },
+                                ) {
+                                    Glyph(Symbol.Compose, "New message", colours.onBackground)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom floating chrome: Composer in thread, Refractive Liquid Dock on main tabs
+                if (showingThread) {
+                    if (conversation?.address != "") Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()
+                            .onSizeChanged { dockHeight = it.height }
+                            .padding(horizontal = 21.dp, vertical = 12.dp),
+                    ) {
+                        GlassSurface(
+                            input = input,
+                            modifier = Modifier.fillMaxWidth(),
+                            tint = colours.surface.copy(alpha = if (compact) 0.56f else 0.42f),
+                            shape = RoundedCornerShape(29.dp),
+                        ) {
+                            Composer(
                                 conversation, fields, active, sending || !active, error, pickRecipient, pickPhoto,
                                 compact, onResumeKeyboard?.takeIf { active }, onSend,
                             )
-                            1 -> Row(
-                                Modifier.fillMaxWidth().padding(start = 17.dp, end = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Glyph(Symbol.Search, null, colours.onSurface)
-                                Field(
-                                    queryState, "Search conversations",
-                                    Modifier.weight(1f).padding(start = 10.dp), singleLine = true,
-                                    placeholder = if (compact) "Search" else "Search conversations",
-                                    placeholderColour = colours.onSurface,
-                                )
-                                Box(
-                                    Modifier.size(48.dp).clip(CircleShape).clickable {
-                                        queryState.clearText()
-                                        searching = false
-                                    },
-                                    contentAlignment = Alignment.Center,
-                                ) { Glyph(Symbol.Close, "Close search", colours.onBackground) }
-                            }
-                            else -> Row(
-                                Modifier.fillMaxWidth().padding(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    (if (compact) Modifier.width(48.dp) else Modifier.weight(1f))
-                                        .sizeIn(minHeight = 49.dp).clip(GlassPill).clickable { searching = true }
-                                        .padding(horizontal = 13.dp),
-                                    horizontalArrangement = if (compact) Arrangement.Center else Arrangement.Start,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Glyph(Symbol.Search, if (compact) "Search" else null, colours.onSurface)
-                                    if (!compact) {
-                                        Spacer(Modifier.width(10.dp))
-                                        Text("Search", style = type.bodyLarge, color = colours.onSurface, maxLines = 1)
-                                    }
-                                }
-                                GlassSurface(
-                                    input,
-                                    modifier = if (compact) Modifier.weight(1f) else Modifier,
-                                    tint = colours.primary.copy(alpha = 0.22f),
-                                    onClick = onCompose,
-                                ) {
-                                    Row(
-                                        Modifier.padding(horizontal = if (compact) 10.dp else 15.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (!compact) {
-                                            Glyph(Symbol.Compose, null, colours.primary)
-                                            Spacer(Modifier.width(8.dp))
-                                        }
-                                        Text("New message", style = type.titleMedium, color = colours.onBackground)
-                                    }
-                                }
-                            }
                         }
                     }
+                } else {
+                    // Soft bottom scroll-edge gradient beneath the floating dock
+                    Box(
+                        Modifier.fillMaxWidth().height(112.dp).align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        colours.background.copy(alpha = 0.72f),
+                                        colours.background.copy(alpha = 0.94f),
+                                    ),
+                                ),
+                            ),
+                    )
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()
+                            .onSizeChanged { dockHeight = it.height }
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                    ) {
+                        LiquidDock(
+                            input = input,
+                            activeTab = activeTab,
+                            searching = searching,
+                            queryState = queryState,
+                            compact = compact,
+                            active = active,
+                            onSelectTab = { tab ->
+                                if (searching) {
+                                    searching = false
+                                    queryState.clearText()
+                                }
+                                activeTab = tab
+                            },
+                            onStartSearch = {
+                                if (activeTab == DockTab.Settings) activeTab = DockTab.Conversations
+                                searching = true
+                            },
+                            onCloseSearch = {
+                                searching = false
+                                queryState.clearText()
+                            },
+                        )
+                    }
                 }
+
+                }
+
+                // Long-press Liquid Glass Reaction & Action Overlay
+                val focusMessage = actionMessage
+                if (focusMessage != null && active && showingThread) {
+                    val reactions = resolvedThread.reactionsByMessageKey[focusMessage.threadKey].orEmpty()
+                    val isPinned = focusMessage.pinKey() in pinnedKeys
+                    val canReact = onReact != null && conversation != null && conversation.address.isNotEmpty() && !focusMessage.downloadable
+                    val canCopy = !(focusMessage.captionlessMedia && focusMessage.imageParts.isNotEmpty()) && focusMessage.body.isNotBlank()
+                    val canDelete = !focusMessage.locked && onDeleteMessage != null
+                    MessageActionOverlay(
+                        input = input,
+                        message = focusMessage,
+                        reactions = reactions,
+                        isPinned = isPinned,
+                        canReact = canReact,
+                        canCopy = canCopy,
+                        canDelete = canDelete,
+                        onReact = { emoji ->
+                            val alreadyMine = reactions.any { it.outgoing && it.emoji == emoji }
+                            onReact?.invoke(focusMessage, emoji, alreadyMine)
+                        },
+                        onTogglePin = { onTogglePin?.invoke(focusMessage) },
+                        onCopy = {
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Message", focusMessage.body))
+                        },
+                        onDelete = { onDeleteMessage?.invoke(focusMessage) },
+                        onDismiss = { actionMessage = null },
+                    )
+                }
+            }
+        }
+
+        // Conversation Profile slide-over screen
+        val activeConv = selected
+        AnimatedVisibility(
+            visible = profileOpen && activeConv != null,
+            enter = slideInHorizontally(tween(300, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))) { direction * it } + fadeIn(tween(180)),
+            exit = slideOutHorizontally(tween(260, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))) { direction * it } + fadeOut(tween(160)),
+        ) {
+            if (activeConv != null) {
+                val displayTitle = activeConv.displayTitle(contactNames, groupNameProvider)
+                val photo = activeConv.avatarPhoto(contactPhotos, groupPhotos, groupPhotoRevision)
+                val isGroup = ',' in activeConv.address
+                val gKey = remember(groupPhotos, activeConv) { groupPhotos?.key(activeConv) }
+                ConversationProfile(
+                    conversation = activeConv,
+                    displayTitle = displayTitle,
+                    photo = photo,
+                    isGroup = isGroup,
+                    groupKey = gKey,
+                    localGroupName = groupNameProvider?.invoke(activeConv),
+                    links = sharedLinks,
+                    attachments = sharedAttachments,
+                    pinnedMessages = pinnedMessages,
+                    wallpaper = chatWallpaper,
+                    wallpaperPhoto = chatWallpaperPhoto,
+                    onBack = { profileOpen = false },
+                    onRenameGroup = onRenameGroup?.let { rename -> { newName -> rename(activeConv, newName) } },
+                    onEditContact = onEditContact,
+                    onPickGroupPhoto = onPickGroupPhoto,
+                    onRemoveGroupPhoto = onRemoveGroupPhoto,
+                    onCall = onCall,
+                    onDeleteConversation = onDeleteConversation?.let { del ->
+                        {
+                            profileOpen = false
+                            del()
+                        }
+                    },
+                    onOpenLink = { url -> onOpenLink?.invoke(url) },
+                    onOpenAttachment = { all, idx ->
+                        viewerRequest = ViewerMediaRequest(all.map { it.partId }, idx, all.getOrNull(idx)?.caption)
+                    },
+                    onJumpToPinned = { msg ->
+                        val pk = msg.pinKey()
+                        profileOpen = false
+                        jumpPinKey = pk
+                        highlightedPinKey = pk
+                    },
+                    onUnpin = { msg -> onTogglePin?.invoke(msg) },
+                    onSelectWallpaperPreset = { presetId -> onSelectWallpaperPreset?.invoke(presetId) },
+                    onPickWallpaperPhoto = { onPickWallpaperPhoto?.invoke() },
+                    onClearWallpaper = { onClearWallpaper?.invoke() },
+                )
+            }
+        }
+
+        // Edge-to-edge full-screen immersive image viewer
+        val activeViewer = viewerRequest
+        AnimatedVisibility(
+            visible = activeViewer != null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160)),
+        ) {
+            if (activeViewer != null) {
+                FullScreenImageViewer(
+                    request = activeViewer,
+                    onDismiss = { viewerRequest = null },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Atmosphere(modifier: Modifier) {
+internal fun Atmosphere(modifier: Modifier) {
     val colours = MaterialTheme.colorScheme
-    val night = colours.background.red < 0.3f
-    val top = if (night) Color(0xFF1B4670) else Color(0xFFB0CDE7)
-    val lower = if (night) Color(0xFF15534F) else Color(0xFFB5E5DF)
+    val wallpaperTheme = LocalWallpaperTheme.current
+    val night = colours.background.red < 0.35f
+    val top = if (wallpaperTheme) {
+        lerp(colours.background, colours.primaryContainer, if (night) 0.52f else 0.72f)
+    } else {
+        if (night) Color(0xFF1B4670) else Color(0xFFB0CDE7)
+    }
+    val lower = if (wallpaperTheme) {
+        lerp(colours.background, colours.tertiaryContainer, if (night) 0.45f else 0.65f)
+    } else {
+        if (night) Color(0xFF15534F) else Color(0xFFB5E5DF)
+    }
     Box(modifier.drawWithCache {
         val upperGlow = Brush.radialGradient(
             listOf(top, Color.Transparent),
@@ -495,7 +740,7 @@ private fun ConversationRow(conversation: Conversation, title: String, compact: 
     val type = MaterialTheme.typography
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-            .background(colours.surface.copy(alpha = if (conversation.unread) 0.64f else 0.27f))
+            .background(colours.surface.copy(alpha = if (conversation.unread) 0.68f else 0.32f))
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -534,8 +779,12 @@ private fun Avatar(conversation: Conversation, title: String, photo: Bitmap?, mo
     ) {
         if (photo != null) {
             val image = remember(photo) { photo.asImageBitmap() }
-            Image(image, if (',' in conversation.address) "Group photo" else "Contact photo",
-                Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(
+                image,
+                if (',' in conversation.address) "Group photo" else "Contact photo",
+                Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
         } else {
             val ink = Color(0xFF13293B)
             if (conversation.address.isEmpty() || ',' in conversation.address) Glyph(Symbol.Contact, null, ink)
@@ -572,7 +821,14 @@ private fun ConversationTime(conversation: Conversation) {
 }
 
 @Composable
-private fun Conversation.displayTitle(names: ContactNames?): String {
+private fun Conversation.displayTitle(
+    names: ContactNames?,
+    groupNames: ((Conversation) -> String?)?,
+): String {
+    if (',' in address) {
+        val local = groupNames?.invoke(this)
+        if (!local.isNullOrBlank()) return local
+    }
     if (names == null) return title
     return key(names, address, unavailableReplyAddress) {
         val label by produceState("") { value = names.title(this@displayTitle) }
@@ -582,9 +838,16 @@ private fun Conversation.displayTitle(names: ContactNames?): String {
 
 private val TextMessage.threadKey: Long get() = if (mms) -id else id
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Thread(
+    input: HazeInput,
     messages: List<TextMessage>,
+    reactionsByKey: Map<Long, List<MessageReaction>>,
+    pinnedKeys: Set<String>,
+    highlightedPinKey: String?,
+    jumpToPinKey: String?,
+    onJumpConsumed: () -> Unit,
     modifier: Modifier,
     headerHeight: androidx.compose.ui.unit.Dp,
     footerHeight: androidx.compose.ui.unit.Dp,
@@ -592,15 +855,27 @@ private fun Thread(
     downloadMms: ((Long) -> Unit)?,
     groupChoices: (suspend (Long) -> MmsGroupOptions?)?,
     chooseGroupNumber: ((Long, MmsGroupOptions) -> Unit)?,
-    onDeleteMessage: ((TextMessage) -> Unit)?,
+    canToggleReaction: Boolean,
+    onToggleReaction: (TextMessage, String) -> Unit,
+    onOpenViewer: (List<Long>, Int, String?) -> Unit,
+    onLongPressMessage: (TextMessage) -> Unit,
 ) {
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val scroll = rememberLazyListState()
     val newestKey = messages.firstOrNull()?.threadKey
     var previousNewestKey by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(jumpToPinKey, messages) {
+        val target = jumpToPinKey ?: return@LaunchedEffect
+        val index = messages.indexOfFirst { it.pinKey() == target }
+        if (index >= 0) {
+            scroll.animateScrollToItem(index)
+            onJumpConsumed()
+        }
+    }
+
     SideEffect {
-        // Override key anchoring on the next layout only when the reader is at the newest end.
         if (newestKey != null && newestKey != previousNewestKey &&
             !scroll.canScrollBackward && !scroll.isScrollInProgress
         ) {
@@ -608,6 +883,7 @@ private fun Thread(
         }
         previousNewestKey = newestKey
     }
+
     LazyColumn(
         modifier,
         state = scroll,
@@ -616,34 +892,76 @@ private fun Thread(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(messages, key = { _, message -> message.threadKey }) { index, message ->
-            // The provider orders messages newest first. Keep the label below the last bubble in each minute.
             val later = messages.getOrNull(index - 1)
             val showTime = later == null ||
                 message.time / DateUtils.MINUTE_IN_MILLIS != later.time / DateUtils.MINUTE_IN_MILLIS
+            val reactions = reactionsByKey[message.threadKey].orEmpty()
+            val pk = message.pinKey()
+            val isPinned = pk in pinnedKeys
+            val isHighlighted = pk == highlightedPinKey
+            val bubbleShape = if (message.outgoing) RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp)
+            else RoundedCornerShape(20.dp, 20.dp, 20.dp, 5.dp)
+
             Row(
                 Modifier.fillMaxWidth().semantics { isTraversalGroup = true },
                 horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start,
             ) {
-                if (message.outgoing && !message.locked && onDeleteMessage != null) {
-                    MessageOptions { onDeleteMessage(message) }
-                }
                 Column(
                     Modifier.weight(1f, fill = false),
                     horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start,
                 ) {
-                    val shape = if (message.outgoing) RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp)
-                    else RoundedCornerShape(20.dp, 20.dp, 20.dp, 5.dp)
-                    SelectionContainer {
-                        Text(
-                            message.body,
-                            Modifier.widthIn(max = 305.dp).clip(shape)
-                                .background(if (message.outgoing) colours.primary else colours.surface)
-                                .padding(horizontal = 15.dp, vertical = 10.dp),
-                            color = if (message.outgoing) colours.onPrimary else colours.onSurface,
-                            style = type.bodyLarge,
-                        )
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        Column(
+                            horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start,
+                            modifier = Modifier.padding(top = if (reactions.isNotEmpty()) 26.dp else 0.dp),
+                        ) {
+                            if (message.imageParts.isNotEmpty()) {
+                                MmsImages(
+                                    parts = message.imageParts,
+                                    onOpenViewer = { idx ->
+                                        val caption = if (message.captionlessMedia) null else message.body
+                                        onOpenViewer(message.imageParts, idx, caption)
+                                    },
+                                    onLongPress = { onLongPressMessage(message) },
+                                )
+                                if (!message.captionlessMedia && message.body.isNotBlank()) {
+                                    Spacer(Modifier.height(5.dp))
+                                }
+                            }
+                            if (!message.captionlessMedia || message.imageParts.isEmpty()) {
+                                Text(
+                                    message.body,
+                                    Modifier.widthIn(max = 305.dp)
+                                        .clip(bubbleShape)
+                                        .background(if (message.outgoing) colours.primary else colours.surface)
+                                        .then(
+                                            if (isHighlighted) Modifier.border(2.dp, colours.tertiary, bubbleShape)
+                                            else Modifier,
+                                        )
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = { onLongPressMessage(message) },
+                                        )
+                                        .padding(horizontal = 15.dp, vertical = 10.dp),
+                                    color = if (message.outgoing) colours.onPrimary else colours.onSurface,
+                                    style = type.bodyLarge,
+                                )
+                            }
+                        }
+                        if (reactions.isNotEmpty()) {
+                            ReactionBadges(
+                                input = input,
+                                reactions = reactions,
+                                outgoing = message.outgoing,
+                                canToggle = canToggleReaction,
+                                onToggle = { emoji -> onToggleReaction(message, emoji) },
+                                modifier = Modifier
+                                    .align(if (message.outgoing) Alignment.TopStart else Alignment.TopEnd)
+                                    .offset(x = if (message.outgoing) (-2).dp else 2.dp, y = (-6).dp),
+                            )
+                        }
                     }
-                    if (message.imageParts.isNotEmpty()) MmsImages(message.imageParts)
+
                     if (message.downloadable && downloadMms != null) {
                         TextButton(onClick = { downloadMms(message.id) }) { Text("Download MMS") }
                     }
@@ -667,17 +985,24 @@ private fun Thread(
                         val time = timeLabel(message.time)
                         status?.let { "$time · $it" } ?: time
                     } else status
-                    if (label != null) {
-                        Text(
-                            label,
+                    if (label != null || isPinned) {
+                        Row(
                             Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
-                            color = colours.onSurfaceVariant,
-                            style = type.labelMedium,
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (isPinned) {
+                                Glyph(Symbol.Pin, "Pinned", colours.primary, size = 12.dp)
+                            }
+                            if (label != null) {
+                                Text(
+                                    label,
+                                    color = colours.onSurfaceVariant,
+                                    style = type.labelMedium,
+                                )
+                            }
+                        }
                     }
-                }
-                if (!message.outgoing && !message.locked && onDeleteMessage != null) {
-                    MessageOptions { onDeleteMessage(message) }
                 }
             }
         }
@@ -685,24 +1010,6 @@ private fun Thread(
             TextButton(onClick = loadOlderMessages, modifier = Modifier.fillMaxWidth()) {
                 Text("Load older messages")
             }
-        }
-    }
-}
-
-@Composable
-private fun MessageOptions(onDelete: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val colours = MaterialTheme.colorScheme
-    Box {
-        IconButton(onClick = { menu = true }) {
-            Glyph(Symbol.More, "Message options", colours.onSurfaceVariant)
-        }
-        GlassMenu(expanded = menu, dismiss = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text("Delete message", color = colours.error) },
-                leadingIcon = { Glyph(Symbol.Delete, null, colours.error) },
-                onClick = { menu = false; onDelete() },
-            )
         }
     }
 }

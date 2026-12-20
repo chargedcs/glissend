@@ -7,7 +7,7 @@ selected_accent() {
 import sys
 import xml.etree.ElementTree as ET
 tree = ET.parse(sys.stdin)
-labels = {"Glissend green", "Wallpaper accent"}
+labels = {"Glissend green", "Wallpaper theme"}
 selected = set()
 for node in tree.iter("node"):
     if node.get("checked") == "true" or node.get("selected") == "true":
@@ -23,16 +23,16 @@ start "$primary"
 tap_text "$primary" Settings
 tap_text "$primary" 'Glissend green'
 selected_accent 'Glissend green'
-tap_text "$primary" 'Wallpaper accent'
-selected_accent 'Wallpaper accent'
-tap_text "$primary" Done
+tap_text "$primary" 'Wallpaper theme'
+selected_accent 'Wallpaper theme'
+tap_text "$primary" Conversations
 start "$primary"
 tap_text "$primary" Settings
-selected_accent 'Wallpaper accent'
+selected_accent 'Wallpaper theme'
 tap_text "$primary" 'Glissend green'
-tap_text "$primary" Done
+tap_text "$primary" Conversations
 start "$primary"
 tap_text "$primary" Settings
 selected_accent 'Glissend green'
-tap_text "$primary" Done
+tap_text "$primary" Conversations
 echo 'Verified both accent choices and persistence across restart.'

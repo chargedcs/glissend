@@ -109,15 +109,16 @@ wait_for_text "$primary" "$number"
 tap_text "$primary" Back
 tap_text "$primary" Settings
 tap_text "$primary" 'Contact photos'
-tap_text "$primary" Done
+tap_text "$primary" Conversations
 ui=$(window "$primary")
 [[ $ui != *'Contact photo'* ]]
 tap_text "$primary" Settings
 tap_text "$primary" 'Contact photos'
-tap_text "$primary" Done
+tap_text "$primary" Conversations
 wait_for_text "$primary" 'Contact photo'
 
 tap_text "$primary" "${token}Group"
+tap_text "$primary" 'Conversation details'
 tap_text "$primary" 'Group photo options'
 tap_text "$primary" 'Add group photo'
 wait_for_text "$primary" 'Photo taken on'
@@ -137,10 +138,12 @@ assert image.startswith(b"\x89PNG\r\n\x1a\n")
 assert struct.unpack_from(">II", image, 16) == (160, 160)
 '
 tap_text "$primary" Back
+tap_text "$primary" Back
 wait_for_text "$primary" 'Group photo"'
 check_group_photo
 start "$primary"
 tap_text "$primary" "${token}Group"
+tap_text "$primary" 'Conversation details'
 tap_text "$primary" 'Group photo options'
 wait_for_text "$primary" 'Change group photo'
 tap_text "$primary" 'Remove group photo'

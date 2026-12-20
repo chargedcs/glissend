@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteException
+import android.graphics.Bitmap
+import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.telephony.PhoneNumberUtils
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,7 +60,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.glissend.ui.ComposerFields
 import dev.glissend.ui.Conversation
 import dev.glissend.ui.Inbox
-import dev.glissend.ui.SettingsDialogue
 import dev.glissend.ui.TextMessage
 import dev.glissend.ui.GlassPanelShape
 import dev.glissend.ui.glassPanelColour
@@ -106,10 +108,13 @@ internal fun LiveInbox(
     val store = remember(context) { SmsStore(context) }
     val drafts = remember(context) { Drafts(context) }
     val groupPhotos = remember(context) { GroupPhotos(context) }
+    val chatPrefs = remember(context) { ChatPreferences(context) }
+    var chatPrefsRevision by remember { mutableIntStateOf(0) }
     var groupPhotoRevision by remember { mutableIntStateOf(0) }
     var groupPhotoTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var groupPhotoBusy by remember { mutableStateOf(false) }
     var groupPhotoError by remember { mutableStateOf<String?>(null) }
+    var wallpaperTargetKey by rememberSaveable { mutableStateOf<String?>(null) }
     val groupPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val target = groupPhotoTarget
         groupPhotoTarget = null
@@ -122,6 +127,16 @@ internal fun LiveInbox(
                 } finally {
                     groupPhotoBusy = false
                 }
+            }
+        }
+    }
+    val wallpaperPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val target = wallpaperTargetKey
+        wallpaperTargetKey = null
+        if (target != null && uri != null) {
+            scope.launch {
+                if (chatPrefs.savePhoto(target, uri)) chatPrefsRevision++
+                else groupPhotoError = "Could not save the selected wallpaper."
             }
         }
     }
@@ -150,9 +165,9 @@ internal fun LiveInbox(
     val contactChoices = remember(context) { context.getSharedPreferences("contact_names", Context.MODE_PRIVATE) }
     var showContactNames by remember { mutableStateOf(contactChoices.getBoolean("show", false)) }
     var showContactPhotos by remember { mutableStateOf(contactChoices.getBoolean("photos", true)) }
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var contactsDenied by remember { mutableStateOf(false) }
     var requestContactPhotos by rememberSaveable { mutableStateOf(false) }
+    var pendingContactsAction by remember { mutableStateOf<String?>(null) }
     val canReadContacts = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     fun setContactNames(show: Boolean) {
         contactChoices.edit().putBoolean("show", show).apply()
@@ -166,13 +181,24 @@ internal fun LiveInbox(
     }
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) {
-            if (requestContactPhotos) setContactPhotos(true) else setContactNames(true)
-        }
-        else contactsDenied = true
+            when (pendingContactsAction) {
+                "photos" -> setContactPhotos(true)
+                "names" -> setContactNames(true)
+                else -> contactsDenied = false
+            }
+        } else contactsDenied = true
+        pendingContactsAction = null
     }
-    val contacts = rememberContactNames((showContactNames || showContactPhotos) && canReadContacts && foreground, context.contentResolver)
+    val contacts = rememberContactNames(canReadContacts && foreground, context.contentResolver)
     val contactNames = contacts.takeIf { showContactNames }
     val contactSearch = contactNames.takeIf { foreground && query.isNotBlank() }
+    val country = LocalConfiguration.current.locales[0]?.country.orEmpty()
+    var directoryContacts by remember { mutableStateOf<List<ContactDirectoryEntry>>(emptyList()) }
+    LaunchedEffect(contacts, canReadContacts, foreground) {
+        directoryContacts = if (canReadContacts && foreground && contacts != null) {
+            contacts.allContacts()
+        } else emptyList()
+    }
     var conversations by remember(query, contactSearch) { mutableStateOf(SmsPage<Conversation>()) }
     LaunchedEffect(foreground, canReadContacts) {
         if (foreground && !canReadContacts && showContactNames) setContactNames(false)
@@ -281,9 +307,9 @@ internal fun LiveInbox(
             }
     }
 
-    LaunchedEffect(request, notificationTarget, composing, selected?.id, sending, foreground, settingsOpen) {
+    LaunchedEffect(request, notificationTarget, composing, selected?.id, sending, foreground) {
         if (request != null && notificationTarget == null && !composing && selected == null &&
-            !sending && foreground && !settingsOpen
+            !sending && foreground
         ) {
             selected = null
             messages = SmsPage()
@@ -296,8 +322,8 @@ internal fun LiveInbox(
     }
 
     val notificationBlocked = composing || sending || deleteTarget != null || groupSetup != null ||
-        settingsOpen || permissionRow != null || pickerEditor != null || photoEditor != null ||
-        groupPhotoTarget != null || groupPhotoError != null
+        permissionRow != null || pickerEditor != null || photoEditor != null ||
+        groupPhotoTarget != null || wallpaperTargetKey != null || groupPhotoError != null
     LaunchedEffect(notificationTarget, notificationBlocked, selected?.id, foreground) {
         val target = notificationTarget ?: return@LaunchedEffect
         if (!foreground || notificationBlocked) return@LaunchedEffect
@@ -355,7 +381,7 @@ internal fun LiveInbox(
     }
 
     LaunchedEffect(selected?.id, lifecycle, threadLimit, downloadingRow, sending, deleteTarget) {
-        val thread = selected?.id ?: return@LaunchedEffect
+        val thread = selected?.id?.takeIf { it > 0L } ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             store.changes().collectLatest {
                 try {
@@ -399,7 +425,7 @@ internal fun LiveInbox(
         }
     }
 
-    val currentThread = selected?.takeUnless { ',' in it.address }?.id
+    val currentThread = selected?.takeUnless { ',' in it.address || it.id <= 0L }?.id
     val groupChoices = remember(store, currentThread) {
         currentThread?.let { thread ->
             val load: suspend (Long) -> MmsGroupOptions? = { row ->
@@ -414,6 +440,62 @@ internal fun LiveInbox(
             load
         }
     }
+
+    val activeConversation = selected
+    val activeChatKey = remember(activeConversation, chatPrefs) { activeConversation?.let(chatPrefs::key) }
+    val activePinnedKeys = remember(activeChatKey, chatPrefsRevision) {
+        activeChatKey?.let(chatPrefs::pinnedKeys).orEmpty()
+    }
+    var activePinnedMessages by remember(activeConversation?.id, activePinnedKeys) {
+        mutableStateOf<List<TextMessage>>(emptyList())
+    }
+    LaunchedEffect(activeConversation?.id, activePinnedKeys, messages.items) {
+        val threadId = activeConversation?.id ?: 0L
+        if (threadId <= 0L || activePinnedKeys.isEmpty()) {
+            activePinnedMessages = emptyList()
+            return@LaunchedEffect
+        }
+        val inMemory = messages.items.filter { it.pinKey() in activePinnedKeys }
+        val foundKeys = inMemory.map { it.pinKey() }.toSet()
+        val missing = activePinnedKeys - foundKeys
+        val loaded = if (missing.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                runCatching { store.messagesByKeys(threadId, missing) }.getOrDefault(emptyList())
+            }
+        } else emptyList()
+        activePinnedMessages = (inMemory + loaded).sortedByDescending(TextMessage::time)
+    }
+
+    var sharedLinks by remember(activeConversation?.id) { mutableStateOf<List<SharedLink>>(emptyList()) }
+    var sharedAttachments by remember(activeConversation?.id) { mutableStateOf<List<SharedAttachment>>(emptyList()) }
+    LaunchedEffect(activeConversation?.id, messages.items.size) {
+        val threadId = activeConversation?.id ?: 0L
+        if (threadId <= 0L) {
+            sharedLinks = emptyList()
+            sharedAttachments = emptyList()
+            return@LaunchedEffect
+        }
+        withContext(Dispatchers.IO) {
+            val links = runCatching { store.conversationLinks(threadId) }.getOrDefault(emptyList())
+            val media = runCatching { store.conversationImageParts(threadId) }.getOrDefault(emptyList())
+            withContext(Dispatchers.Main) {
+                sharedLinks = links
+                sharedAttachments = media
+            }
+        }
+    }
+
+    val activeWallpaper = remember(activeChatKey, chatPrefsRevision) {
+        activeChatKey?.let(chatPrefs::wallpaper) ?: ChatWallpaper.Default
+    }
+    var activeWallpaperPhoto by remember(activeWallpaper, chatPrefsRevision) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(activeWallpaper, chatPrefsRevision) {
+        activeWallpaperPhoto = when (activeWallpaper) {
+            is ChatWallpaper.Photo -> chatPrefs.loadPhoto(activeWallpaper.key)
+            else -> null
+        }
+    }
+
     Inbox(
         conversations = conversations.items,
         messages = messages.items,
@@ -467,17 +549,153 @@ internal fun LiveInbox(
                 }
             }
         } else null,
-        onSettings = {
-            contactsDenied = false
-            settingsOpen = true
+        directoryContacts = directoryContacts,
+        contactsPermissionGranted = canReadContacts,
+        onRequestContactsPermission = {
+            pendingContactsAction = "directory"
+            contactsPermission.launch(Manifest.permission.READ_CONTACTS)
         },
-        onDeleteConversation = if (selected != null && !sending) {
+        onOpenContact = { entry ->
+            scope.launch {
+                val existing = withContext(Dispatchers.IO) {
+                    runCatching { store.findConversationByNumber(entry.number, country) }.getOrNull()
+                }
+                if (existing != null) openConversation(existing)
+                else openConversation(
+                    Conversation(
+                        id = -1L,
+                        address = entry.number,
+                        title = entry.name,
+                        preview = "",
+                        time = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        },
+        wallpaperAccent = wallpaperAccent,
+        onWallpaperAccentChange = onWallpaperAccentChange,
+        showContactNames = showContactNames && canReadContacts,
+        onChangeContactNames = { enabled ->
+            if (canReadContacts) setContactNames(enabled) else {
+                pendingContactsAction = "names"
+                requestContactPhotos = false
+                contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+            }
+        },
+        showContactPhotos = showContactPhotos && canReadContacts,
+        onChangeContactPhotos = { enabled ->
+            if (canReadContacts) setContactPhotos(enabled) else {
+                pendingContactsAction = "photos"
+                requestContactPhotos = true
+                contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+            }
+        },
+        contactsDenied = contactsDenied,
+        onCall = { number ->
+            val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(dial) }.onFailure {
+                error = "Could not open the phone app."
+            }
+        },
+        onEditContact = { address ->
+            scope.launch {
+                val lookup = if (canReadContacts && contacts != null) {
+                    contacts.contactLookupUri(address)
+                } else null
+                val intent = if (lookup != null) {
+                    Intent(Intent.ACTION_EDIT, lookup)
+                } else {
+                    Intent(Intent.ACTION_INSERT_OR_EDIT).apply {
+                        type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
+                        putExtra(ContactsContract.Intents.Insert.PHONE, address)
+                    }
+                }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(intent) }.onFailure {
+                    error = "Could not open the contacts editor."
+                }
+            }
+        },
+        groupNameProvider = { conv ->
+            chatPrefsRevision // observe updates
+            chatPrefs.key(conv)?.let(chatPrefs::groupName)
+        },
+        onRenameGroup = { conv, newName ->
+            chatPrefs.key(conv)?.let { key ->
+                chatPrefs.setGroupName(key, newName)
+                chatPrefsRevision++
+            }
+        },
+        pinnedKeys = activePinnedKeys,
+        pinnedMessages = activePinnedMessages,
+        onTogglePin = { message ->
+            activeChatKey?.let { key ->
+                chatPrefs.togglePin(key, message.pinKey())
+                chatPrefsRevision++
+            }
+        },
+        sharedLinks = sharedLinks,
+        sharedAttachments = sharedAttachments,
+        onOpenLink = { url ->
+            val uri = runCatching { Uri.parse(url) }.getOrNull()
+            if (uri != null && uri.scheme in listOf("http", "https")) {
+                val view = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(view) }.onFailure {
+                    error = "No app available to open this link."
+                }
+            }
+        },
+        chatWallpaper = activeWallpaper,
+        chatWallpaperPhoto = activeWallpaperPhoto,
+        onSelectWallpaperPreset = { presetId ->
+            activeChatKey?.let { key ->
+                chatPrefs.setPreset(key, presetId)
+                chatPrefsRevision++
+            }
+        },
+        onPickWallpaperPhoto = {
+            activeChatKey?.let { key ->
+                wallpaperTargetKey = key
+                try {
+                    wallpaperPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                } catch (_: ActivityNotFoundException) {
+                    wallpaperTargetKey = null
+                    groupPhotoError = "A system photo picker is unavailable."
+                }
+            }
+        },
+        onClearWallpaper = {
+            activeChatKey?.let { key ->
+                chatPrefs.clearWallpaper(key)
+                chatPrefsRevision++
+            }
+        },
+        onReact = { target, emoji, removing ->
+            val conv = selected
+            if (conv != null && conv.address.isNotEmpty() && !sending) {
+                val text = encodeReactionText(emoji, target, removing)
+                val threadId = conv.id.takeIf { it > 0L }
+                val replySubscription = conv.mmsReplySubscription
+                val useMms = replySubscription != null || ',' in conv.address
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            if (useMms) MmsSend.send(context, conv.address, text, null, threadId, replySubscription)
+                            else store.send(conv.address, text, threadId)
+                        }
+                    } catch (failure: RuntimeException) {
+                        error = failure.message ?: "Could not send reaction."
+                    }
+                }
+            }
+        },
+        onDeleteConversation = if (selected != null && (selected?.id ?: 0L) > 0L && !sending) {
             {
                 deleteTarget = selected?.let { DeleteSelection(it) }
                 deleteError = null
             }
         } else null,
-        onDeleteMessage = if (selected != null && !sending) {
+        onDeleteMessage = if (selected != null && (selected?.id ?: 0L) > 0L && !sending) {
             { message ->
                 deleteTarget = selected?.let { DeleteSelection(it, message) }
                 deleteError = null
@@ -528,7 +746,7 @@ internal fun LiveInbox(
         onSend = { address, body, keyboardVisible ->
             if (!sending && (composing || !selected?.address.isNullOrEmpty())) {
                 val sendingDraft = draftKey
-                val replyThread = selected?.id
+                val replyThread = selected?.id?.takeIf { it > 0L }
                 sending = true
                 error = null
                 scope.launch {
@@ -574,28 +792,6 @@ internal fun LiveInbox(
             }
         },
     )
-    if (settingsOpen) {
-        SettingsDialogue(
-            wallpaperAccent = wallpaperAccent,
-            onWallpaperAccentChange = onWallpaperAccentChange,
-            contactNames = showContactNames && canReadContacts,
-            changeContactNames = { enabled ->
-                if (canReadContacts) setContactNames(enabled) else {
-                    requestContactPhotos = false
-                    contactsPermission.launch(Manifest.permission.READ_CONTACTS)
-                }
-            },
-            contactPhotos = showContactPhotos && canReadContacts,
-            changeContactPhotos = { enabled ->
-                if (canReadContacts) setContactPhotos(enabled) else {
-                    requestContactPhotos = true
-                    contactsPermission.launch(Manifest.permission.READ_CONTACTS)
-                }
-            },
-            contactsDenied = contactsDenied,
-            dismiss = { settingsOpen = false },
-        )
-    }
     groupPhotoError?.let { message ->
         val dismiss = { groupPhotoError = null }
         AlertDialog(
@@ -665,6 +861,8 @@ internal fun LiveInbox(
                             }
                             if (draftRemoved != null) {
                                 historyDeleted = true
+                                chatPrefs.key(target)?.let(chatPrefs::clearConversation)
+                                chatPrefsRevision++
                                 if (selected?.id == target.id) {
                                     selected = null
                                     messages = SmsPage()

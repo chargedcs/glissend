@@ -4,27 +4,38 @@ import android.content.ContentUris
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.Telephony.Mms
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -32,14 +43,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeSourceRetention
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,42 +67,266 @@ import kotlin.math.roundToInt
 private val mediaParts = Uri.withAppendedPath(Mms.CONTENT_URI, "part")
 private val imageDecoding = Dispatchers.IO.limitedParallelism(2)
 
+internal data class ViewerMediaRequest(
+    val partIds: List<Long>,
+    val initialIndex: Int = 0,
+    val caption: String? = null,
+)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun MmsImages(parts: List<Long>) {
+internal fun MmsImages(
+    parts: List<Long>,
+    onOpenViewer: (Int) -> Unit,
+    onLongPress: (() -> Unit)? = null,
+) {
     val colours = MaterialTheme.colorScheme
-    var visible by remember { mutableStateOf<Long?>(null) }
-    LazyRow(
-        modifier = Modifier.widthIn(max = 305.dp).padding(top = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        items(parts, key = { it }) { part ->
+    val maxWidthDp = minOf(248f, LocalConfiguration.current.screenWidthDp * 0.68f).dp
+    val corner = RoundedCornerShape(20.dp)
+
+    if (parts.size == 1) {
+        val part = parts[0]
+        val uri = remember(part) { ContentUris.withAppendedId(mediaParts, part) }
+        val preview = rememberPreview(uri, 720)
+        val aspect = preview.aspectRatio.coerceIn(0.6f, 1.85f)
+        val width = if (aspect >= 1f) maxWidthDp else (maxWidthDp * aspect).coerceAtLeast(148.dp)
+        val height = (width / aspect).coerceIn(120.dp, 310.dp)
+
+        Box(
+            Modifier.width(width).height(height)
+                .clip(corner)
+                .background(colours.surface.copy(alpha = 0.45f))
+                .border(0.6.dp, colours.outlineVariant.copy(alpha = 0.35f), corner)
+                .combinedClickable(
+                    onClick = { onOpenViewer(0) },
+                    onLongClick = onLongPress,
+                )
+                .semantics { contentDescription = "Open image attachment" },
+            contentAlignment = Alignment.Center,
+        ) {
+            RenderPreview(preview, null, ContentScale.Crop)
+        }
+    } else {
+        // Multi-photo fanned stack with inline horizontal paging
+        val pagerState = rememberPagerState(pageCount = { parts.size })
+        val stackWidth = maxWidthDp
+        val stackHeight = 236.dp
+        Box(
+            Modifier.width(stackWidth + 14.dp).height(stackHeight + 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (parts.size > 2) {
+                Box(
+                    Modifier.width(stackWidth - 10.dp).height(stackHeight - 10.dp)
+                        .graphicsLayer {
+                            rotationZ = -4.5f
+                            translationX = -8f
+                            translationY = 4f
+                        }
+                        .clip(corner)
+                        .background(colours.surface.copy(alpha = 0.65f))
+                        .border(0.6.dp, colours.outlineVariant.copy(alpha = 0.35f), corner),
+                )
+            }
             Box(
-                Modifier.size(width = 124.dp, height = 106.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(colours.surface)
-                    .clickable { visible = part }
-                    .semantics { contentDescription = "Open image attachment" },
-                contentAlignment = Alignment.Center,
+                Modifier.width(stackWidth - 6.dp).height(stackHeight - 6.dp)
+                    .graphicsLayer {
+                        rotationZ = 3.5f
+                        translationX = 8f
+                        translationY = 2f
+                    }
+                    .clip(corner)
+                    .background(colours.surface.copy(alpha = 0.78f))
+                    .border(0.6.dp, colours.outlineVariant.copy(alpha = 0.4f), corner),
+            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.width(stackWidth).height(stackHeight)
+                    .clip(corner)
+                    .border(0.8.dp, colours.outlineVariant.copy(alpha = 0.42f), corner),
+            ) { page ->
+                val uri = remember(parts[page]) { ContentUris.withAppendedId(mediaParts, parts[page]) }
+                val preview = rememberPreview(uri, 720)
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(colours.surface.copy(alpha = 0.45f))
+                        .combinedClickable(
+                            onClick = { onOpenViewer(page) },
+                            onLongClick = onLongPress,
+                        )
+                        .semantics { contentDescription = "Open image attachment" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RenderPreview(preview, null, ContentScale.Crop)
+                }
+            }
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 16.dp)
+                    .clip(GlassPill)
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
             ) {
-                AttachmentImage(ContentUris.withAppendedId(mediaParts, part), 384, null, ContentScale.Crop)
+                Text(
+                    "${pagerState.currentPage + 1} / ${parts.size}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                )
             }
         }
     }
+}
 
-    visible?.let { part ->
-        Dialog(onDismissRequest = { visible = null }) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                    .background(colours.surface).padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun FullScreenImageViewer(
+    request: ViewerMediaRequest,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    val pagerState = rememberPagerState(
+        initialPage = request.initialIndex.coerceIn(0, (request.partIds.size - 1).coerceAtLeast(0)),
+        pageCount = { request.partIds.size },
+    )
+    var chromeVisible by remember { mutableStateOf(true) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val backdropAlpha = (1f - kotlin.math.abs(dragOffsetY) / 700f).coerceIn(0.25f, 1f)
+    val haze = rememberHazeState()
+    val input = remember(haze) {
+        HazeInput.Sources(state = haze, retention = HazeSourceRetention.ClearWhenUnavailable)
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = backdropAlpha)),
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize().hazeSource(haze),
+        ) { page ->
+            val part = request.partIds[page]
+            val uri = remember(part) { ContentUris.withAppendedId(mediaParts, part) }
+            val preview = rememberPreview(uri, 1920)
+            var scale by remember(page) { mutableFloatStateOf(1f) }
+            var offsetX by remember(page) { mutableFloatStateOf(0f) }
+            var offsetY by remember(page) { mutableFloatStateOf(0f) }
+
+            Box(
+                Modifier.fillMaxSize()
+                    .pointerInput(page) {
+                        detectTapGestures(
+                            onTap = { chromeVisible = !chromeVisible },
+                            onDoubleTap = {
+                                if (scale > 1.2f) {
+                                    scale = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                } else {
+                                    scale = 2.5f
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(page) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val next = (scale * zoom).coerceIn(1f, 4f)
+                            scale = next
+                            if (next > 1f) {
+                                val maxX = (size.width * (next - 1f)) / 2f
+                                val maxY = (size.height * (next - 1f)) / 2f
+                                offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
+                                offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+                            } else {
+                                offsetX = 0f
+                                offsetY = 0f
+                            }
+                        }
+                    }
+                    .pointerInput(page, scale) {
+                        if (scale <= 1.02f) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (kotlin.math.abs(dragOffsetY) > 190f) onDismiss()
+                                    else dragOffsetY = 0f
+                                },
+                                onDragCancel = { dragOffsetY = 0f },
+                                onVerticalDrag = { _, delta -> dragOffsetY += delta },
+                            )
+                        }
+                    }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offsetX
+                        translationY = offsetY + (if (scale <= 1.02f) dragOffsetY else 0f)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                RenderPreview(preview, "MMS image attachment", ContentScale.Fit)
+            }
+        }
+
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                GlassClearSurface(
+                    input = input,
+                    modifier = Modifier.size(48.dp),
+                    tint = Color.Black.copy(alpha = 0.34f),
+                    onClick = onDismiss,
+                ) {
+                    Glyph(Symbol.Close, "Close image", Color.White)
+                }
+                if (request.partIds.size > 1) {
+                    GlassClearSurface(
+                        input = input,
+                        tint = Color.Black.copy(alpha = 0.34f),
+                    ) {
+                        Text(
+                            "${pagerState.currentPage + 1} / ${request.partIds.size}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        val caption = request.caption?.takeIf(String::isNotBlank)
+        if (caption != null) {
+            AnimatedVisibility(
+                visible = chromeVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
             ) {
                 Box(
-                    Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 440.dp)
-                        .clip(RoundedCornerShape(18.dp)),
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AttachmentImage(ContentUris.withAppendedId(mediaParts, part), 1600, "MMS image attachment", ContentScale.Fit)
+                    GlassClearSurface(
+                        input = input,
+                        tint = Color.Black.copy(alpha = 0.42f),
+                        shape = RoundedCornerShape(20.dp),
+                    ) {
+                        Text(
+                            caption,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        )
+                    }
                 }
-                TextButton(onClick = { visible = null }) { Text("Close image") }
             }
         }
     }
@@ -91,31 +334,40 @@ internal fun MmsImages(parts: List<Long>) {
 
 @Composable
 internal fun DraftMmsImage(uri: Uri) {
-    AttachmentImage(uri, 144, "Selected photo", ContentScale.Crop)
+    val preview = rememberPreview(uri, 144)
+    RenderPreview(preview, "Selected photo", ContentScale.Crop)
 }
 
-private data class Preview(val bitmap: ImageBitmap? = null, val failed: Boolean = false)
+private data class Preview(
+    val bitmap: ImageBitmap? = null,
+    val aspectRatio: Float = 4f / 3f,
+    val failed: Boolean = false,
+)
 
 @Composable
-private fun AttachmentImage(uri: Uri, maxSide: Int, label: String?, scale: ContentScale) {
+private fun rememberPreview(uri: Uri, maxSide: Int): Preview {
     val provider = LocalContext.current.contentResolver
     val preview by produceState(Preview(), uri, maxSide, provider) {
         value = Preview()
         value = withContext(imageDecoding) {
             try {
                 val source = ImageDecoder.createSource(provider, uri)
+                var ratio = 4f / 3f
                 val image = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                     val size = info.size
+                    if (size.width > 0 && size.height > 0) {
+                        ratio = size.width.toFloat() / size.height.toFloat()
+                    }
                     val longest = maxOf(size.width, size.height)
                     if (longest > maxSide) {
-                        val ratio = maxSide.toFloat() / longest
+                        val scale = maxSide.toFloat() / longest
                         decoder.setTargetSize(
-                            (size.width * ratio).roundToInt().coerceAtLeast(1),
-                            (size.height * ratio).roundToInt().coerceAtLeast(1),
+                            (size.width * scale).roundToInt().coerceAtLeast(1),
+                            (size.height * scale).roundToInt().coerceAtLeast(1),
                         )
                     }
                 }
-                Preview(image.asImageBitmap())
+                Preview(image.asImageBitmap(), ratio)
             } catch (_: IOException) {
                 Preview(failed = true)
             } catch (_: SecurityException) {
@@ -125,11 +377,17 @@ private fun AttachmentImage(uri: Uri, maxSide: Int, label: String?, scale: Conte
             }
         }
     }
+    return preview
+}
+
+@Composable
+private fun RenderPreview(preview: Preview, label: String?, scale: ContentScale) {
     val bitmap = preview.bitmap
     when {
         bitmap != null -> Image(
-            bitmap, label,
-            if (scale == ContentScale.Crop) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+            bitmap,
+            label,
+            if (scale == ContentScale.Crop) Modifier.fillMaxSize() else Modifier.fillMaxSize(),
             contentScale = scale,
         )
         preview.failed -> Text("Image unavailable", style = MaterialTheme.typography.labelMedium)

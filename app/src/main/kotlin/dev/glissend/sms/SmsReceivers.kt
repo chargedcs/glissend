@@ -5,13 +5,16 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.IBinder
+import android.provider.ContactsContract.PhoneLookup
 import android.provider.Telephony.Sms
 import dev.glissend.R
 import java.util.concurrent.Executors
@@ -20,7 +23,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 private val incomingQueue = Executors.newSingleThreadExecutor()
 private val outgoingQueue = Executors.newSingleThreadExecutor()
 internal val smsRoleChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-private const val CONTACT_CHANNEL = "incoming_sms"
+private const val LEGACY_CHANNEL = "incoming_sms"
+private const val MESSAGE_CHANNEL = "incoming_messages"
 internal const val NOTIFICATION_ACTIVITY = ".OpenNotification"
 private const val NOTIFICATION_SCHEME = "glissend-incoming"
 
@@ -125,32 +129,84 @@ internal fun notifyIncoming(
 ) {
     if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
     val manager = context.getSystemService(NotificationManager::class.java)
-    manager.createNotificationChannel(NotificationChannel(CONTACT_CHANNEL, "Incoming texts", NotificationManager.IMPORTANCE_DEFAULT))
+    runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL) }
+    val channel = NotificationChannel(MESSAGE_CHANNEL, "Incoming messages", NotificationManager.IMPORTANCE_HIGH).apply {
+        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        enableVibration(true)
+        setShowBadge(true)
+    }
+    manager.createNotificationChannel(channel)
     val launch = Intent().setClassName(context, context.packageName + NOTIFICATION_ACTIVITY)
         .setData(target.uri())
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
     val genericTitle = if (target.multimedia) "New multimedia message" else "New text message"
-    val publicVersion = Notification.Builder(context, CONTACT_CHANNEL)
+
+    val prefs = context.getSharedPreferences("contact_names", Context.MODE_PRIVATE)
+    val showNames = prefs.getBoolean("show", false)
+    val showPhotos = prefs.getBoolean("photos", true)
+    val canContacts = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+    val contactInfo = if (sender != null && (showNames || showPhotos) && canContacts) {
+        resolveNotificationSender(context, sender, showNames, showPhotos)
+    } else null
+
+    val displaySender = contactInfo?.first?.takeIf(String::isNotBlank) ?: sender ?: genericTitle
+    val previewText = body?.takeIf(String::isNotBlank) ?: if (target.multimedia) "Multimedia message" else genericTitle
+    val senderIcon = contactInfo?.second
+    val senderPerson = Person.Builder()
+        .setName(displaySender)
+        .apply { senderIcon?.let(::setIcon) }
+        .build()
+    val mePerson = Person.Builder().setName("You").build()
+    val style = Notification.MessagingStyle(mePerson)
+        .addMessage(Notification.MessagingStyle.Message(previewText, target.time, senderPerson))
+
+    val publicVersion = Notification.Builder(context, MESSAGE_CHANNEL)
         .setSmallIcon(R.drawable.ic_incoming_sms)
+        .setCategory(Notification.CATEGORY_MESSAGE)
         .setContentTitle(genericTitle)
         .build()
+
     manager.notify(
         target.row.toString(),
         if (target.multimedia) 2 else 1,
-        Notification.Builder(context, CONTACT_CHANNEL)
-            .setContentTitle(sender ?: genericTitle)
-            .apply {
-                if (body != null) {
-                    setContentText(body)
-                    setStyle(Notification.BigTextStyle().bigText(body))
-                }
-            }
+        Notification.Builder(context, MESSAGE_CHANNEL)
+            .setContentTitle(displaySender)
+            .setContentText(previewText)
+            .setStyle(style)
+            .setCategory(Notification.CATEGORY_MESSAGE)
             .setSmallIcon(R.drawable.ic_incoming_sms)
+            .setWhen(target.time)
+            .setShowWhen(true)
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
             .setContentIntent(open)
             .build(),
     )
+}
+
+private fun resolveNotificationSender(
+    context: Context,
+    rawSender: String,
+    includeName: Boolean,
+    includePhoto: Boolean,
+): Pair<String, Icon?>? {
+    val number = dialablePhoneNumber(rawSender) ?: return null
+    return runCatching {
+        val uri = PhoneLookup.CONTENT_FILTER_URI.buildUpon().appendPath(number).build()
+        val cols = arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.PHOTO_THUMBNAIL_URI)
+        context.contentResolver.query(uri, cols, null, null, null)?.use { rows ->
+            if (!rows.moveToFirst()) return@use null
+            val name = if (includeName) rows.getString(0)?.trim().orEmpty() else ""
+            val photoUri = if (includePhoto) rows.getString(1)?.let(Uri::parse) else null
+            val icon = photoUri?.let {
+                runCatching {
+                    val bitmap = readAvatar(android.graphics.ImageDecoder.createSource(context.contentResolver, it))
+                    bitmap?.let(Icon::createWithBitmap)
+                }.getOrNull()
+            }
+            name to icon
+        }
+    }.getOrNull()
 }

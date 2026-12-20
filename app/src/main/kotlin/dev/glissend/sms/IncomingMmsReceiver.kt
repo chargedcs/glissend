@@ -98,6 +98,7 @@ private fun saveNotification(context: Context, intent: Intent): Boolean {
         throw failure
     }
     val id = ContentUris.parseId(row)
-    runCatching { notifyIncoming(context, NotificationTarget(id, time, multimedia = true)) }
+    val preview = pdu.subject?.string?.takeIf(String::isNotBlank) ?: "Multimedia message"
+    runCatching { notifyIncoming(context, NotificationTarget(id, time, multimedia = true), sender = address, body = preview) }
     return true
 }

@@ -47,9 +47,74 @@ internal fun rememberContactNames(
     return remember(resolver, revision, country) { ContactNames(resolver, country) }
 }
 
+internal data class ContactDirectoryEntry(
+    val contactId: Long,
+    val lookupKey: String?,
+    val name: String,
+    val number: String,
+    val photoUri: Uri? = null,
+)
+
 internal class ContactNames(private val resolver: ContentResolver, private val country: String) {
     private val cache = LruCache<String, Contact>(256)
     private val photos = LruCache<Uri, Photo>(64)
+
+    suspend fun allContacts(): List<ContactDirectoryEntry> = withContext(Dispatchers.IO) {
+        val projection = arrayOf(
+            Phone.CONTACT_ID,
+            Phone.LOOKUP_KEY,
+            Phone.DISPLAY_NAME_PRIMARY,
+            Phone.NUMBER,
+            Phone.PHOTO_THUMBNAIL_URI,
+        )
+        val seen = mutableSetOf<String>()
+        val results = mutableListOf<ContactDirectoryEntry>()
+        try {
+            resolver.query(
+                Phone.CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${Phone.DISPLAY_NAME_PRIMARY} COLLATE NOCASE ASC",
+            )?.use { rows ->
+                while (rows.moveToNext()) {
+                    ensureActive()
+                    val contactId = rows.getLong(0)
+                    val lookupKey = rows.getString(1)
+                    val rawNumber = rows.getString(3)?.trim().orEmpty()
+                    val dialled = dialablePhoneNumber(rawNumber) ?: continue
+                    val name = rows.getString(2)?.trim().orEmpty().ifEmpty { rawNumber }
+                    val e164 = PhoneNumberUtils.formatNumberToE164(dialled, country) ?: dialled
+                    val dedupeKey = "$contactId:$e164"
+                    if (!seen.add(dedupeKey)) continue
+                    val photoUri = rows.getString(4)?.let(Uri::parse)
+                    results.add(ContactDirectoryEntry(contactId, lookupKey, name, rawNumber, photoUri))
+                }
+            }
+        } catch (_: SecurityException) {
+            return@withContext emptyList()
+        } catch (_: SQLiteException) {
+            return@withContext emptyList()
+        }
+        results
+    }
+
+    suspend fun contactLookupUri(address: String): Uri? = withContext(Dispatchers.IO) {
+        val number = dialablePhoneNumber(address) ?: return@withContext null
+        try {
+            val uri = PhoneLookup.CONTENT_FILTER_URI.buildUpon().appendPath(number).build()
+            resolver.query(uri, arrayOf(PhoneLookup._ID, PhoneLookup.LOOKUP_KEY), null, null, null)?.use { rows ->
+                if (!rows.moveToFirst()) return@use null
+                val id = rows.getLong(0)
+                val key = rows.getString(1) ?: return@use null
+                ContactsContract.Contacts.getLookupUri(id, key)
+            }
+        } catch (_: SecurityException) {
+            null
+        } catch (_: SQLiteException) {
+            null
+        }
+    }
 
     suspend fun search(query: String): ContactNumberMatches = withContext(Dispatchers.IO) {
         val uri = Phone.CONTENT_FILTER_URI.buildUpon().appendPath(query)
@@ -91,6 +156,10 @@ internal class ContactNames(private val resolver: ContentResolver, private val c
     suspend fun photo(address: String): Bitmap? = withContext(avatarDecoding) {
         val number = dialablePhoneNumber(address) ?: return@withContext null
         val uri = contact(number).photo ?: return@withContext null
+        photo(uri)
+    }
+
+    suspend fun photo(uri: Uri): Bitmap? = withContext(avatarDecoding) {
         if (uri.scheme != "content" || uri.authority != ContactsContract.AUTHORITY) return@withContext null
         val cached = photos.get(uri)
         if (cached != null) return@withContext cached.bitmap

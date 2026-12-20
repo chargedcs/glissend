@@ -62,7 +62,9 @@ internal class MmsHistory(private val provider: ContentResolver) {
         val text: String,
         val attachments: Int,
         val images: List<Long> = emptyList(),
+        val senderAddress: String? = null,
     ) {
+        val captionlessMedia get() = !row.pending && text.isBlank() && images.isNotEmpty()
         val body get() = when {
             row.pending -> text.ifBlank { "Multimedia message available" }
             attachments == 0 -> text.ifBlank { "Multimedia message" }
@@ -240,6 +242,8 @@ internal class MmsHistory(private val provider: ContentResolver) {
                     row.id, entry.body, row.time, row.outgoing, status, row.unread,
                     mms = true, downloadable = row.pending && row.retrieveStatus < 224, imageParts = entry.images,
                     locked = row.locked,
+                    senderAddress = entry.senderAddress,
+                    captionlessMedia = entry.captionlessMedia,
                 )
             },
             entries.size > limit,
@@ -306,7 +310,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
                     }
                 }
                 if (batch.isEmpty()) break
-                val entries = parts(if (thread == null && query.isBlank()) batch.distinctBy(Row::thread) else batch)
+                val entries = parts(if (thread == null && query.isBlank()) batch.distinctBy(Row::thread) else batch, thread)
                 for (entry in entries) {
                     if (query.isNotBlank() && entry.row.thread !in contactThreads &&
                         !entry.text.contains(query, ignoreCase = true)
@@ -319,7 +323,7 @@ internal class MmsHistory(private val provider: ContentResolver) {
         }
     }
 
-    private fun parts(rows: List<Row>): List<Entry> {
+    private fun parts(rows: List<Row>, thread: Long?): List<Entry> {
         val text = mutableMapOf<Long, MutableList<String>>()
         val attachments = mutableMapOf<Long, Int>()
         val images = mutableMapOf<Long, MutableList<Long>>()
@@ -345,7 +349,10 @@ internal class MmsHistory(private val provider: ContentResolver) {
                 }
             }
         }
-        return rows.map { Entry(it, text[it.id].orEmpty().joinToString("\n"), attachments[it.id] ?: 0, images[it.id].orEmpty()) }
+        return rows.map { row ->
+            val sender = if (!row.outgoing && thread != null) senderAddress(row) else null
+            Entry(row, text[row.id].orEmpty().joinToString("\n"), attachments[row.id] ?: 0, images[row.id].orEmpty(), sender)
+        }
     }
 
     private fun threadRecipients(threads: List<Long>): Map<Long, List<String>> {
@@ -377,6 +384,53 @@ internal class MmsHistory(private val provider: ContentResolver) {
         }
         return memberIds.mapValues { (_, ids) ->
             ids.mapNotNull(addresses::get).takeIf { it.size == ids.size }.orEmpty()
+        }
+    }
+
+    fun imageAttachments(threadId: Long): List<SharedAttachment> {
+        val entries = read(limit = 500, thread = threadId)
+        return entries.flatMap { entry ->
+            entry.images.map { partId ->
+                SharedAttachment(partId, entry.row.id, entry.row.time, entry.text.takeIf(String::isNotBlank))
+            }
+        }
+    }
+
+    fun textMessages(threadId: Long, limit: Int = 500): List<Pair<Long, Pair<String, Boolean>>> {
+        return read(limit = limit, thread = threadId)
+            .filter { !it.row.pending && it.text.isNotBlank() }
+            .map { it.row.time to (it.text to it.row.outgoing) }
+    }
+
+    fun messagesByIds(threadId: Long, ids: Set<Long>): List<TextMessage> {
+        if (ids.isEmpty()) return emptyList()
+        return ids.mapNotNull { id ->
+            read(limit = 1, thread = threadId, id = id).firstOrNull()?.let { entry ->
+                val row = entry.row
+                val status = when {
+                    row.pending -> "MMS · Download pending"
+                    row.box == Mms.MESSAGE_BOX_SENT -> "MMS · Sent"
+                    row.box == Mms.MESSAGE_BOX_OUTBOX && row.responseStatus >= 129 -> "MMS · Send failed"
+                    row.box == Mms.MESSAGE_BOX_OUTBOX -> "MMS · Send unconfirmed"
+                    else -> "MMS"
+                }
+                TextMessage(
+                    row.id, entry.body, row.time, row.outgoing, status, row.unread,
+                    mms = true, downloadable = row.pending && row.retrieveStatus < 224, imageParts = entry.images,
+                    locked = row.locked, senderAddress = entry.senderAddress, captionlessMedia = entry.captionlessMedia,
+                )
+            }
+        }
+    }
+
+    private fun senderAddress(row: Row): String? {
+        val uri = Uri.withAppendedPath(ContentUris.withAppendedId(Mms.CONTENT_URI, row.id), "addr")
+        return provider.query(
+            uri, arrayOf(Mms.Addr.ADDRESS), "${Mms.Addr.TYPE} = ?", arrayOf(FROM.toString()), null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.substringBefore("/TYPE=")?.trim()
+                ?.takeIf { it.isNotEmpty() && it != "insert-address-token" }
+            else null
         }
     }
 

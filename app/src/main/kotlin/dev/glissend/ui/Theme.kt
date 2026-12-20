@@ -8,7 +8,9 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +46,8 @@ private val Day = lightColorScheme(
     error = Color(0xFFB3261E),
 )
 
+internal val LocalWallpaperTheme = staticCompositionLocalOf { false }
+
 @Composable
 internal fun GlissendTheme(wallpaperAccent: Boolean, content: @Composable () -> Unit) {
     val typography = remember {
@@ -62,17 +66,12 @@ internal fun GlissendTheme(wallpaperAccent: Boolean, content: @Composable () -> 
         val context = LocalContext.current
         val configuration = LocalConfiguration.current
         remember(context, configuration, dark) {
-            val accent = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            base.copy(
-                primary = accent.primary,
-                onPrimary = accent.onPrimary,
-                primaryContainer = accent.primaryContainer,
-                onPrimaryContainer = accent.onPrimaryContainer,
-                surfaceTint = accent.primary,
-            )
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
     } else base
-    MaterialTheme(colorScheme = colours, typography = typography, content = content)
+    CompositionLocalProvider(LocalWallpaperTheme provides wallpaperAccent) {
+        MaterialTheme(colorScheme = colours, typography = typography, content = content)
+    }
 }
 
 private fun inter(size: Int, leading: Int, weight: Int, opticalSize: Float, tracking: Float = 0f) =
