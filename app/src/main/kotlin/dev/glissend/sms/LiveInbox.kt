@@ -169,45 +169,42 @@ internal fun LiveInbox(
     var explainPhoneNumber by rememberSaveable { mutableStateOf(false) }
     val mmsChoices = remember(context) { context.getSharedPreferences("mms_choices", Context.MODE_PRIVATE) }
     val contactChoices = remember(context) { context.getSharedPreferences("contact_names", Context.MODE_PRIVATE) }
-    var showContactNames by remember { mutableStateOf(contactChoices.getBoolean("show", false)) }
-    var showContactPhotos by remember { mutableStateOf(contactChoices.getBoolean("photos", true)) }
+    var hideContactNames by remember { mutableStateOf(contactChoices.getBoolean("hide_names", false)) }
+    var hideContactPhotos by remember { mutableStateOf(contactChoices.getBoolean("hide_photos", false)) }
     var contactsDenied by remember { mutableStateOf(false) }
-    var requestContactPhotos by rememberSaveable { mutableStateOf(false) }
     var pendingContactsAction by remember { mutableStateOf<String?>(null) }
     val canReadContacts = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-    fun setContactNames(show: Boolean) {
-        contactChoices.edit().putBoolean("show", show).apply()
-        showContactNames = show
+    fun setHideContactNames(hide: Boolean) {
+        contactChoices.edit().putBoolean("hide_names", hide).apply()
+        hideContactNames = hide
         contactsDenied = false
     }
-    fun setContactPhotos(show: Boolean) {
-        contactChoices.edit().putBoolean("photos", show).apply()
-        showContactPhotos = show
+    fun setHideContactPhotos(hide: Boolean) {
+        contactChoices.edit().putBoolean("hide_photos", hide).apply()
+        hideContactPhotos = hide
         contactsDenied = false
     }
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) {
             when (pendingContactsAction) {
-                "photos" -> setContactPhotos(true)
-                "names" -> setContactNames(true)
+                "photos" -> setHideContactPhotos(false)
+                "names" -> setHideContactNames(false)
                 else -> contactsDenied = false
             }
         } else contactsDenied = true
         pendingContactsAction = null
     }
     val contacts = rememberContactNames(canReadContacts && foreground, context.contentResolver)
-    val contactNames = contacts.takeIf { showContactNames }
+    val contactNames = contacts.takeIf { !hideContactNames }
     val contactSearch = contactNames.takeIf { foreground && query.isNotBlank() }
     val country = LocalConfiguration.current.locales[0]?.country.orEmpty()
+    var conversations by remember(query, contactSearch) { mutableStateOf(SmsPage<Conversation>()) }
+    var conversationsLoaded by remember(query, contactSearch) { mutableStateOf(false) }
     var directoryContacts by remember { mutableStateOf<List<ContactDirectoryEntry>>(emptyList()) }
-    LaunchedEffect(contacts, canReadContacts, foreground) {
-        directoryContacts = if (canReadContacts && foreground && contacts != null) {
+    LaunchedEffect(contacts, canReadContacts, foreground, conversationsLoaded) {
+        directoryContacts = if (canReadContacts && foreground && conversationsLoaded && contacts != null) {
             contacts.allContacts()
         } else emptyList()
-    }
-    var conversations by remember(query, contactSearch) { mutableStateOf(SmsPage<Conversation>()) }
-    LaunchedEffect(foreground, canReadContacts) {
-        if (foreground && !canReadContacts && showContactNames) setContactNames(false)
     }
     fun startDownload(id: Long) {
         downloadingRow = id
@@ -376,10 +373,13 @@ internal fun LiveInbox(
             store.changes().collectLatest {
                 try {
                     conversations = withContext(Dispatchers.IO) { store.conversations(conversationLimit, query, contacts) }
+                    conversationsLoaded = true
                 } catch (_: SecurityException) {
                     conversations = SmsPage()
+                    conversationsLoaded = true
                     roleMayHaveChanged()
                 } catch (_: SQLiteException) {
+                    conversationsLoaded = true
                     if (selected == null) error = "Could not load conversations."
                 }
             }
@@ -532,7 +532,8 @@ internal fun LiveInbox(
             { resumeKeyboardThread = null }
         } else null,
         contactNames = contactNames.takeIf { foreground },
-        contactPhotos = contacts.takeIf { showContactPhotos },
+        contactPhotos = contacts.takeIf { !hideContactPhotos },
+        conversationsLoading = !conversationsLoaded,
         groupPhotos = groupPhotos,
         groupPhotoRevision = groupPhotoRevision,
         onPickGroupPhoto = if (!groupPhotoBusy && groupPhotoTarget == null) { key ->
@@ -583,19 +584,21 @@ internal fun LiveInbox(
         glassAppearance = glassAppearance,
         onGlassAppearanceChange = onGlassAppearanceChange,
         profileError = profileError,
-        showContactNames = showContactNames && canReadContacts,
-        onChangeContactNames = { enabled ->
-            if (canReadContacts) setContactNames(enabled) else {
+        hideContactNames = hideContactNames,
+        onChangeHideContactNames = { hide ->
+            if (hide) setHideContactNames(true)
+            else if (canReadContacts) setHideContactNames(false)
+            else {
                 pendingContactsAction = "names"
-                requestContactPhotos = false
                 contactsPermission.launch(Manifest.permission.READ_CONTACTS)
             }
         },
-        showContactPhotos = showContactPhotos && canReadContacts,
-        onChangeContactPhotos = { enabled ->
-            if (canReadContacts) setContactPhotos(enabled) else {
+        hideContactPhotos = hideContactPhotos,
+        onChangeHideContactPhotos = { hide ->
+            if (hide) setHideContactPhotos(true)
+            else if (canReadContacts) setHideContactPhotos(false)
+            else {
                 pendingContactsAction = "photos"
-                requestContactPhotos = true
                 contactsPermission.launch(Manifest.permission.READ_CONTACTS)
             }
         },

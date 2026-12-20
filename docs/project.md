@@ -210,6 +210,19 @@ The Android 13 settings fixture verified that both accent choices survive a rest
 - Verified Android Contacts editor launches cleanly inside Glissend's task stack (`com.android.contacts/.activities.ContactEditorActivity`) for both a saved synthetic contact and an unsaved phone number.
 - Visually inspected dark and light captures across `Liquid glass` and `Frosted glass`, expanded Search, `Settings` / `About`, Conversation Profile pill bar, and the long-press reaction/action overlay (`v6-*.png` and `v5-05-action-overlay-liquid.png`).
 
+## Glissend 0.2.2
+
+- **About source links**: Updated the `About` card in Settings to list `Source Code` (`https://worktree.ca/charged/glissend`) first and `Source Code (Mirror)` (`https://github.com/chargedcs/glissend`) directly beneath it.
+- **Scroll-driven top scrim**: Hoisted scroll state across `Chats`, `Contacts`, `Settings`, and conversation threads so the top scroll-edge gradient only fades in once content actually scrolls toward the floating header (`alpha = 0` at the top of each tab and in short threads, eliminating the unintended shadow over unscrolled headings).
+- **Startup smoothness**: Deferred eager contact-directory loading until the initial conversation query completes, gated the empty-state message behind `conversationsLoading`, disabled initial fade-in churn on conversation and message list items, and applied `graphicsLayer` scaling only while rows or bubbles are actively pressed so idle rounded cards avoid offscreen layer artifacts on launch.
+- **Default-on Contacts & Hide toggles**: Defaulted contact names and contact photos to visible (`hide_names = false`, `hide_photos = false`), switched Settings to `Hide contact names` and `Hide contact photos`, and added an inline `Allow Contacts` action when Contacts permission is not granted. Updated `notifyIncoming` to use the same default-on preferences.
+
+### Verification
+
+- Offline debug and release builds, `lintDebug`, `lintRelease`, R8 shrinking, and `bash scripts/verify-release.sh` passed with zero added permissions, unchanged export allowlist, and packaged licence notices intact.
+- Passed on the disposable API 36 emulator (`emulator-5554`, host GPU): `smoke-ui.sh`, `smoke-settings.sh` (verifying both `Source Code` and `Source Code (Mirror)` links), `smoke-contacts.sh --names`, `smoke-contacts.sh --search`, `smoke-avatars.sh`, and `smoke-features.sh`.
+- Visually verified unscrolled and scrolled dark-mode captures (`v7-01`–`v7-05`): full-brightness `"Messages"`, `"Contacts"`, and `"Settings"` headings with zero top scrim at rest, smooth scrim fade-in when scrolled with clean `Glissend` pill optics, aligned `Hide contact names` / `Hide contact photos` rows, and exact `About` source URLs.
+
 ## Dual-SIM compatibility
 
 The 0.1 release supports one active SIM. Dual-SIM messaging remains unsupported, including per-message SIM selection and validated SMS or MMS routing with two active subscriptions.

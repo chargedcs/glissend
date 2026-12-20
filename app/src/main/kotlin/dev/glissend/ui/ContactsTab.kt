@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -61,6 +63,7 @@ internal fun ContactsTab(
     compact: Boolean,
     onRequestPermission: () -> Unit,
     onOpenContact: (ContactDirectoryEntry) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -78,6 +81,7 @@ internal fun ContactsTab(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().navigationBarsPadding(),
         contentPadding = PaddingValues(start = 21.dp, end = 21.dp, top = topPadding, bottom = 112.dp),
     ) {
@@ -181,10 +185,12 @@ private fun ContactRow(
     )
     Row(
         Modifier.fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(
+                if (scale != 1f) Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                } else Modifier,
+            )
             .clip(RoundedCornerShape(22.dp))
             .background(colours.surface.copy(alpha = 0.34f))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)

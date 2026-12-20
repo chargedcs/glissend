@@ -143,8 +143,8 @@ internal fun notifyIncoming(
     val genericTitle = if (target.multimedia) "New multimedia message" else "New text message"
 
     val prefs = context.getSharedPreferences("contact_names", Context.MODE_PRIVATE)
-    val showNames = prefs.getBoolean("show", false)
-    val showPhotos = prefs.getBoolean("photos", true)
+    val showNames = !prefs.getBoolean("hide_names", false)
+    val showPhotos = !prefs.getBoolean("hide_photos", false)
     val canContacts = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     val contactInfo = if (sender != null && (showNames || showPhotos) && canContacts) {
         resolveNotificationSender(context, sender, showNames, showPhotos)

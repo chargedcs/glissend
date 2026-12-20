@@ -197,8 +197,8 @@ private fun LocalInbox(
     var pinnedMap by remember { mutableStateOf<Map<Long, Set<String>>>(emptyMap()) }
     var wallpaperMap by remember { mutableStateOf<Map<Long, ChatWallpaper>>(emptyMap()) }
     var groupNames by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
-    var demoNames by remember { mutableStateOf(false) }
-    var demoPhotos by remember { mutableStateOf(true) }
+    var demoHideNames by remember { mutableStateOf(false) }
+    var demoHidePhotos by remember { mutableStateOf(false) }
     val thread = selected
     val threadMessages = if (thread == null) emptyList() else localMessages[thread.id] ?: listOf(
         TextMessage(thread.id, thread.preview, thread.time, false),
@@ -235,10 +235,10 @@ private fun LocalInbox(
         glassAppearance = glassAppearance,
         onGlassAppearanceChange = onGlassAppearanceChange,
         onOpenLink = onOpenLink,
-        showContactNames = demoNames,
-        onChangeContactNames = { demoNames = it },
-        showContactPhotos = demoPhotos,
-        onChangeContactPhotos = { demoPhotos = it },
+        hideContactNames = demoHideNames,
+        onChangeHideContactNames = { demoHideNames = it },
+        hideContactPhotos = demoHidePhotos,
+        onChangeHideContactPhotos = { demoHidePhotos = it },
         groupNameProvider = { conv -> groupNames[conv.id] },
         onRenameGroup = { conv, name ->
             groupNames = if (name.isNullOrBlank()) groupNames - conv.id else groupNames + (conv.id to name)

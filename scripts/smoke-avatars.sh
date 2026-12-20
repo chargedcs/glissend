@@ -103,17 +103,19 @@ assert any("Group photo" in node.get("content-desc", "").split(", ")
 }
 start "$primary"
 wait_for_text "$primary" 'Contact photo'
+wait_for_text "$primary" "$token"
 tap_text "$primary" "${token}Direct"
 wait_for_text "$primary" 'Contact photo'
+wait_for_text "$primary" "$token"
 wait_for_text "$primary" "$number"
 tap_text "$primary" Back
 tap_text "$primary" Settings
-tap_text "$primary" 'Contact photos'
+tap_text "$primary" 'Hide contact photos'
 tap_text "$primary" Conversations
 ui=$(window "$primary")
 [[ $ui != *'Contact photo'* ]]
 tap_text "$primary" Settings
-tap_text "$primary" 'Contact photos'
+tap_text "$primary" 'Hide contact photos'
 tap_text "$primary" Conversations
 wait_for_text "$primary" 'Contact photo'
 
@@ -150,4 +152,4 @@ tap_text "$primary" 'Remove group photo'
 tap_text "$primary" 'Group photo options'
 wait_for_text "$primary" 'Add group photo'
 ! device "$primary" shell run-as "$app" test -f "$avatar"
-printf '%s\n' 'Verified Android contact photos with names off and app-private group photo persistence and removal.'
+printf '%s\n' 'Verified default-on Android contact photos and names, Hide contact photos toggle, and app-private group photo persistence and removal.'

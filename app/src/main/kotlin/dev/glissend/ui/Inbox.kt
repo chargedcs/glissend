@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -195,10 +197,11 @@ internal fun Inbox(
     glassAppearance: GlassAppearance = GlassAppearance.Liquid,
     onGlassAppearanceChange: ((GlassAppearance) -> Unit)? = null,
     profileError: String? = null,
-    showContactNames: Boolean = false,
-    onChangeContactNames: ((Boolean) -> Unit)? = null,
-    showContactPhotos: Boolean = true,
-    onChangeContactPhotos: ((Boolean) -> Unit)? = null,
+    conversationsLoading: Boolean = false,
+    hideContactNames: Boolean = false,
+    onChangeHideContactNames: ((Boolean) -> Unit)? = null,
+    hideContactPhotos: Boolean = false,
+    onChangeHideContactPhotos: ((Boolean) -> Unit)? = null,
     contactsDenied: Boolean = false,
     onCall: ((String) -> Unit)? = null,
     onEditContact: ((String) -> Unit)? = null,
@@ -235,6 +238,8 @@ internal fun Inbox(
     val query = queryState.text.toString()
     val destination = ChatDestination(selected?.id, composing)
     val inboxScroll = rememberLazyListState()
+    val contactsScroll = rememberLazyListState()
+    val settingsScroll = rememberLazyListState()
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -296,6 +301,33 @@ internal fun Inbox(
             val input = remember(haze) {
                 HazeInput.Sources(state = haze, retention = HazeSourceRetention.ClearWhenUnavailable)
             }
+            val threadScroll = remember(conversation?.id) { LazyListState() }
+            val topScrimRampPx = with(density) { 44.dp.toPx() }
+            val rawTopScrim by remember(showingThread, activeTab, threadScroll, inboxScroll, contactsScroll, settingsScroll, topScrimRampPx) {
+                derivedStateOf {
+                    if (showingThread) {
+                        val crossesHeader = threadScroll.layoutInfo.let { info ->
+                            info.visibleItemsInfo.lastOrNull()?.let {
+                                it.offset + it.size > info.viewportEndOffset - info.afterContentPadding
+                            } == true
+                        }
+                        if (threadScroll.canScrollForward || crossesHeader) 1f else 0f
+                    } else {
+                        val state = when (activeTab) {
+                            DockTab.Conversations -> inboxScroll
+                            DockTab.Contacts -> contactsScroll
+                            DockTab.Settings -> settingsScroll
+                        }
+                        if (state.firstVisibleItemIndex > 0) 1f
+                        else (state.firstVisibleItemScrollOffset / topScrimRampPx).coerceIn(0f, 1f)
+                    }
+                }
+            }
+            val topScrimAlpha by animateFloatAsState(
+                targetValue = rawTopScrim,
+                animationSpec = tween(160),
+                label = "Top scrim alpha",
+            )
 
             Box(
                 Modifier.fillMaxSize().background(colours.background),
@@ -312,6 +344,7 @@ internal fun Inbox(
                         }
                         Thread(
                             input = input,
+                            scroll = threadScroll,
                             messages = resolvedThread.visibleMessages,
                             reactionsByKey = resolvedThread.reactionsByMessageKey,
                             pinnedKeys = pinnedKeys,
@@ -390,7 +423,7 @@ internal fun Inbox(
                                         if (error != null) item {
                                             Text(error, Modifier.padding(12.dp), color = colours.error, style = type.bodyMedium)
                                         }
-                                        if (filtered.isEmpty() && error == null) item {
+                                        if (!conversationsLoading && filtered.isEmpty() && error == null) item {
                                             Text(
                                                 if (searching) "No matching conversations" else "No conversations yet",
                                                 color = colours.onBackground,
@@ -400,7 +433,16 @@ internal fun Inbox(
                                         }
                                         items(filtered, key = { it.id }) { conversation ->
                                             val title = conversation.displayTitle(contactNames, groupNameProvider)
-                                            Column(Modifier.animateItem()) {
+                                            Column(
+                                                Modifier.animateItem(
+                                                    fadeInSpec = null,
+                                                    fadeOutSpec = null,
+                                                    placementSpec = spring(
+                                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                                        stiffness = Spring.StiffnessMedium,
+                                                    ),
+                                                ),
+                                            ) {
                                                 ConversationRow(
                                                     conversation, title, compact,
                                                     conversation.avatarPhoto(contactPhotos, groupPhotos, groupPhotoRevision),
@@ -426,6 +468,7 @@ internal fun Inbox(
                                         compact = compact,
                                         onRequestPermission = { onRequestContactsPermission?.invoke() },
                                         onOpenContact = { entry -> if (active) onOpenContact?.invoke(entry) },
+                                        listState = contactsScroll,
                                     )
                                 }
                                 DockTab.Settings -> {
@@ -434,31 +477,36 @@ internal fun Inbox(
                                         onWallpaperAccentChange = { onWallpaperAccentChange?.invoke(it) },
                                         glassAppearance = glassAppearance,
                                         onGlassAppearanceChange = { onGlassAppearanceChange?.invoke(it) },
-                                        contactNames = showContactNames,
-                                        changeContactNames = { onChangeContactNames?.invoke(it) },
-                                        contactPhotos = showContactPhotos,
-                                        changeContactPhotos = { onChangeContactPhotos?.invoke(it) },
+                                        hideContactNames = hideContactNames,
+                                        changeHideContactNames = { onChangeHideContactNames?.invoke(it) },
+                                        hideContactPhotos = hideContactPhotos,
+                                        changeHideContactPhotos = { onChangeHideContactPhotos?.invoke(it) },
+                                        contactsPermissionGranted = contactsPermissionGranted,
+                                        onRequestContactsPermission = { onRequestContactsPermission?.invoke() },
                                         contactsDenied = contactsDenied,
                                         onOpenLink = { url -> onOpenLink?.invoke(url) },
                                         topPadding = topInset + 77.dp,
+                                        listState = settingsScroll,
                                     )
                                 }
                             }
                         }
                     }
-                    // Soft top scroll-edge gradient inside hazeSource so glass samples the faded backdrop
-                    Box(
-                        Modifier.fillMaxWidth().height(topInset + 138.dp).align(Alignment.TopCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.86f else 1.0f),
-                                    0.48f to colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.64f else 1.0f),
-                                    0.70f to colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.36f else 0.90f),
-                                    0.88f to colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.12f else 0.42f),
-                                    1.0f to Color.Transparent,
+                    // Soft top scroll-edge gradient inside hazeSource, shown only when content scrolls under header
+                    if (topScrimAlpha > 0.005f) {
+                        Box(
+                            Modifier.fillMaxWidth().height(topInset + 138.dp).align(Alignment.TopCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to colours.background.copy(alpha = (if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.86f else 1.0f) * topScrimAlpha),
+                                        0.48f to colours.background.copy(alpha = (if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.64f else 1.0f) * topScrimAlpha),
+                                        0.70f to colours.background.copy(alpha = (if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.36f else 0.90f) * topScrimAlpha),
+                                        0.88f to colours.background.copy(alpha = (if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.12f else 0.42f) * topScrimAlpha),
+                                        1.0f to Color.Transparent,
+                                    ),
                                 ),
-                            ),
-                    )
+                        )
+                    }
                     if (!showingThread) {
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                             Box(
@@ -810,10 +858,12 @@ private fun ConversationRow(conversation: Conversation, title: String, compact: 
     )
     Row(
         Modifier.fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(
+                if (scale != 1f) Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                } else Modifier,
+            )
             .clip(RoundedCornerShape(22.dp))
             .background(colours.surface.copy(alpha = if (conversation.unread) 0.68f else 0.32f))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -918,6 +968,7 @@ private val TextMessage.threadKey: Long get() = if (mms) -id else id
 @Composable
 private fun Thread(
     input: HazeInput,
+    scroll: LazyListState,
     messages: List<TextMessage>,
     reactionsByKey: Map<Long, List<MessageReaction>>,
     pinnedKeys: Set<String>,
@@ -939,7 +990,6 @@ private fun Thread(
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val haptic = LocalHapticFeedback.current
-    val scroll = rememberLazyListState()
     val newestKey = messages.firstOrNull()?.threadKey
     var previousNewestKey by remember { mutableStateOf<Long?>(null) }
 
@@ -980,7 +1030,7 @@ private fun Thread(
             else RoundedCornerShape(20.dp, 20.dp, 20.dp, 5.dp)
 
             Row(
-                Modifier.fillMaxWidth().animateItem().semantics { isTraversalGroup = true },
+                Modifier.fillMaxWidth().animateItem(fadeInSpec = null, fadeOutSpec = null).semantics { isTraversalGroup = true },
                 horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start,
             ) {
                 Column(
@@ -1016,10 +1066,12 @@ private fun Thread(
                                 Text(
                                     message.body,
                                     Modifier.widthIn(max = 305.dp)
-                                        .graphicsLayer {
-                                            scaleX = bubbleScale
-                                            scaleY = bubbleScale
-                                        }
+                                        .then(
+                                            if (bubbleScale != 1f) Modifier.graphicsLayer {
+                                                scaleX = bubbleScale
+                                                scaleY = bubbleScale
+                                            } else Modifier,
+                                        )
                                         .clip(bubbleShape)
                                         .background(if (message.outgoing) colours.primary else colours.surface)
                                         .then(

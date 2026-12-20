@@ -43,6 +43,9 @@ selected_choice glass 'Frosted glass'
 scroll_down
 wait_for_text "$primary" 'About'
 wait_for_text "$primary" 'Unlicense'
+wait_for_text "$primary" 'Source Code'
+wait_for_text "$primary" 'https://worktree.ca/charged/glissend'
+wait_for_text "$primary" 'Source Code (Mirror)'
 wait_for_text "$primary" 'https://github.com/chargedcs/glissend'
 start "$primary"
 tap_text "$primary" Settings

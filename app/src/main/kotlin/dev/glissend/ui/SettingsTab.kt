@@ -21,10 +21,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -46,7 +49,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.glissend.BuildConfig
 
-private const val SOURCE_REPO_URL = "https://github.com/chargedcs/glissend"
+private const val SOURCE_REPO_URL = "https://worktree.ca/charged/glissend"
+private const val SOURCE_MIRROR_URL = "https://github.com/chargedcs/glissend"
 
 @Composable
 internal fun SettingsTab(
@@ -54,19 +58,23 @@ internal fun SettingsTab(
     onWallpaperAccentChange: (Boolean) -> Unit,
     glassAppearance: GlassAppearance,
     onGlassAppearanceChange: (GlassAppearance) -> Unit,
-    contactNames: Boolean,
-    changeContactNames: (Boolean) -> Unit,
-    contactPhotos: Boolean,
-    changeContactPhotos: (Boolean) -> Unit,
+    hideContactNames: Boolean,
+    changeHideContactNames: (Boolean) -> Unit,
+    hideContactPhotos: Boolean,
+    changeHideContactPhotos: (Boolean) -> Unit,
+    contactsPermissionGranted: Boolean,
+    onRequestContactsPermission: () -> Unit,
     contactsDenied: Boolean,
     onOpenLink: (String) -> Unit,
     topPadding: Dp,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val sectionHeading = Modifier.semantics { heading() }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().navigationBarsPadding(),
         contentPadding = PaddingValues(start = 21.dp, end = 21.dp, top = topPadding, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -132,10 +140,21 @@ internal fun SettingsTab(
             ) {
                 Text("Contacts", sectionHeading, color = colours.onSurfaceVariant, style = type.labelMedium)
                 Spacer(Modifier.height(6.dp))
-                SettingsSwitch("Contact names", contactNames, changeContactNames)
+                SettingsSwitch("Hide contact names", hideContactNames, changeHideContactNames)
                 HorizontalDivider(color = colours.outlineVariant.copy(alpha = 0.5f))
-                SettingsSwitch("Contact photos", contactPhotos, changeContactPhotos)
-                if (contactsDenied) {
+                SettingsSwitch("Hide contact photos", hideContactPhotos, changeHideContactPhotos)
+                if (!contactsPermissionGranted) {
+                    Text(
+                        "Allow Contacts access to show contact names and photos.",
+                        Modifier.padding(top = 10.dp),
+                        color = colours.onSurfaceVariant,
+                        style = type.bodyMedium,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = onRequestContactsPermission, shape = GlassPill) {
+                        Text("Allow Contacts")
+                    }
+                } else if (contactsDenied) {
                     Text(
                         "Allow Contacts access in Android settings to show names and photos.",
                         Modifier.padding(top = 10.dp),
@@ -168,49 +187,68 @@ internal fun SettingsTab(
                 Spacer(Modifier.height(10.dp))
                 HorizontalDivider(color = colours.outlineVariant.copy(alpha = 0.5f))
                 Spacer(Modifier.height(4.dp))
-                val linkInteraction = remember { MutableInteractionSource() }
-                val linkPressed by linkInteraction.collectIsPressedAsState()
-                val linkScale by animateFloatAsState(
-                    targetValue = if (linkPressed) 0.97f else 1f,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
-                    label = "About link press",
+                SettingsLinkRow(
+                    label = "Source Code",
+                    url = SOURCE_REPO_URL,
+                    onClick = { onOpenLink(SOURCE_REPO_URL) },
                 )
-                Row(
-                    Modifier.fillMaxWidth()
-                        .graphicsLayer {
-                            scaleX = linkScale
-                            scaleY = linkScale
-                        }
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(
-                            interactionSource = linkInteraction,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = { onOpenLink(SOURCE_REPO_URL) },
-                        )
-                        .padding(horizontal = 4.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                            .background(colours.primary.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Glyph(Symbol.Link, null, colours.primary, size = 18.dp)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Source code", color = colours.onSurface, style = type.bodyLarge)
-                        Text(
-                            SOURCE_REPO_URL,
-                            color = colours.primary,
-                            style = type.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                HorizontalDivider(color = colours.outlineVariant.copy(alpha = 0.5f))
+                SettingsLinkRow(
+                    label = "Source Code (Mirror)",
+                    url = SOURCE_MIRROR_URL,
+                    onClick = { onOpenLink(SOURCE_MIRROR_URL) },
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsLinkRow(label: String, url: String, onClick: () -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val linkInteraction = remember { MutableInteractionSource() }
+    val linkPressed by linkInteraction.collectIsPressedAsState()
+    val linkScale by animateFloatAsState(
+        targetValue = if (linkPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+        label = "About link press",
+    )
+    Row(
+        Modifier.fillMaxWidth()
+            .then(
+                if (linkScale != 1f) Modifier.graphicsLayer {
+                    scaleX = linkScale
+                    scaleY = linkScale
+                } else Modifier,
+            )
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = linkInteraction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                .background(colours.primary.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(Symbol.Link, null, colours.primary, size = 18.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = colours.onSurface, style = type.bodyLarge)
+            Text(
+                url,
+                color = colours.primary,
+                style = type.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -233,10 +271,12 @@ private fun SettingsRadioRow(
     )
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(
+                if (scale != 1f) Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                } else Modifier,
+            )
             .clip(RoundedCornerShape(14.dp))
             .selectable(selected, interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = onSelect)
             .padding(horizontal = 4.dp, vertical = 6.dp),
@@ -264,10 +304,12 @@ private fun SettingsSwitch(label: String, checked: Boolean, change: (Boolean) ->
     )
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(
+                if (scale != 1f) Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                } else Modifier,
+            )
             .clip(RoundedCornerShape(14.dp))
             .toggleable(checked, interactionSource = interaction, indication = null, role = Role.Switch, onValueChange = change)
             .padding(horizontal = 4.dp),

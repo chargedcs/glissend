@@ -73,12 +73,6 @@ SQL
   start "$primary"
   device "$primary" emu sms send "$number" "$body" | tr -d '\r' | grep -qx OK
   wait_for_text "$primary" "$body"
-  ui=$(window "$primary")
-  [[ $ui == *"$number"* && $ui != *"$fixture"* ]]
-  tap_text "$primary" Settings
-  tap_text "$primary" 'Contact names'
-  tap_text "$primary" Conversations
-  allow=com.android.permissioncontroller:id/permission_allow_button
   wait_for_text "$primary" "$fixture"
   if [[ $mode == --search ]]; then
     seed="GlissendSearch$(date +%s)"
@@ -122,7 +116,7 @@ SQL
     wait_for_text "$primary" "$groupBody"
     tap_text "$primary" 'Close search'
     tap_text "$primary" Settings
-    tap_text "$primary" 'Contact names'
+    tap_text "$primary" 'Hide contact names'
     tap_text "$primary" Conversations
     search glissendlocalfix
     wait_for_text "$primary" 'No matching conversations'
@@ -134,7 +128,7 @@ SQL
     tap_text "$primary" 'Close search'
     search "$number"
     wait_for_text "$primary" "$body"
-    printf '%s\n' 'Verified opt-in contact search finds an older SMS thread and an MMS group, and text and number search work with names off.'
+    printf '%s\n' 'Verified default-on contact search finds an older SMS thread and an MMS group, and text and number search work with names hidden.'
     exit 0
   fi
   tap_text "$primary" "$body"
@@ -154,19 +148,20 @@ SQL
   ui=$(window "$primary")
   [[ $ui == *"$number"* && $ui != *"$fixture"* ]]
   tap_text "$primary" Settings
-  tap_text "$primary" 'Contact names'
+  tap_text "$primary" 'Allow Contacts'
+  allow=com.android.permissioncontroller:id/permission_allow_button
   wait_for_text "$primary" "$allow"
   tap_text "$primary" "$allow"
   tap_text "$primary" Conversations
   wait_for_text "$primary" "$fixture"
   tap_text "$primary" Settings
-  tap_text "$primary" 'Contact names'
+  tap_text "$primary" 'Hide contact names'
   tap_text "$primary" Conversations
   wait_for_text "$primary" "$number"
   start "$primary"
   ui=$(window "$primary")
   [[ $ui == *"$number"* && $ui != *"$fixture"* ]]
-  echo 'Verified contact names are off by default, refresh after rename, and follow opt-in, system permission revocation, and opt-out across restart.'
+  echo 'Verified contact names are on by default, refresh after rename, and follow Hide contact names, system permission revocation, and persistence across restart.'
   exit 0
 fi
 tap_text "$primary" 'New message'
