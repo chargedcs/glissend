@@ -47,7 +47,8 @@ GLISSEND_SIGN_PASS=$(<"$pass_file") \
 chmod 600 "$out"
 [[ -f "$out.idsig" ]] && chmod 600 "$out.idsig"
 "$apksigner" verify --print-certs "$out"
-sha256sum "$out" > "$out.sha256"
+(cd -- "$(dirname -- "$out")" && sha256sum "$(basename -- "$out")") > "$out.sha256"
+chmod 644 "$out.sha256"
 cat "$out.sha256"
 
 if [[ -n $install_serial ]]; then

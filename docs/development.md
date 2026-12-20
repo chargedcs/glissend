@@ -105,7 +105,7 @@ bash scripts/sign-release.sh work/releases/glissend-0.2.0.apk
 bash scripts/sign-release.sh work/releases/glissend-0.2.0.apk --install <adb-serial>
 ```
 
-Override defaults with `GLISSEND_KEYSTORE`, `GLISSEND_KEYSTORE_PASS`, or `GLISSEND_KEY_ALIAS` if needed. The script verifies the unsigned APK, signs without printing the password, verifies the output certificate, and writes a `.sha256` checksum beside the APK. Preserve the signing key so future updates can install over the existing app.
+Override defaults with `GLISSEND_KEYSTORE`, `GLISSEND_KEYSTORE_PASS`, or `GLISSEND_KEY_ALIAS` if needed. The script verifies the unsigned APK, signs without printing the password, verifies the output certificate, and writes a `.sha256` checksum file using the bare APK filename beside the APK (for release uploads and `sha256sum -c`). Preserve the signing key so future updates can install over the existing app.
 
 For a disposable emulator with the debug build already installed, you can also sign the release APK with the checkout's development key.
 
