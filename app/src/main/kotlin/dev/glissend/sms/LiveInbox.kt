@@ -51,6 +51,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +60,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.glissend.ui.ComposerFields
 import dev.glissend.ui.Conversation
+import dev.glissend.ui.GlassAppearance
 import dev.glissend.ui.Inbox
 import dev.glissend.ui.TextMessage
 import dev.glissend.ui.GlassPanelShape
@@ -87,6 +89,8 @@ internal fun LiveInbox(
     context: Context,
     wallpaperAccent: Boolean,
     onWallpaperAccentChange: (Boolean) -> Unit,
+    glassAppearance: GlassAppearance,
+    onGlassAppearanceChange: (GlassAppearance) -> Unit,
     hasRole: Boolean,
     available: Boolean,
     request: ComposeRequest?,
@@ -104,6 +108,7 @@ internal fun LiveInbox(
     }
 
     val scope = rememberCoroutineScope()
+    val activityContext = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val store = remember(context) { SmsStore(context) }
     val drafts = remember(context) { Drafts(context) }
@@ -145,6 +150,7 @@ internal fun LiveInbox(
     var messages by remember { mutableStateOf(SmsPage<TextMessage>()) }
     var conversationLimit by remember(query) { mutableIntStateOf(60) }
     var selected by remember { mutableStateOf<Conversation?>(null) }
+    var profileError by remember(selected?.id) { mutableStateOf<String?>(null) }
     var threadLimit by remember(selected?.id) { mutableIntStateOf(100) }
     var composing by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
@@ -574,6 +580,9 @@ internal fun LiveInbox(
         },
         wallpaperAccent = wallpaperAccent,
         onWallpaperAccentChange = onWallpaperAccentChange,
+        glassAppearance = glassAppearance,
+        onGlassAppearanceChange = onGlassAppearanceChange,
+        profileError = profileError,
         showContactNames = showContactNames && canReadContacts,
         onChangeContactNames = { enabled ->
             if (canReadContacts) setContactNames(enabled) else {
@@ -592,27 +601,57 @@ internal fun LiveInbox(
         },
         contactsDenied = contactsDenied,
         onCall = { number ->
-            val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(dial) }.onFailure {
+            val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).apply {
+                if (activityContext !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { activityContext.startActivity(dial) }.onFailure {
                 error = "Could not open the phone app."
+                profileError = "Could not open the phone app."
             }
         },
         onEditContact = { address ->
+            profileError = null
             scope.launch {
+                val targetNumber = address.trim()
                 val lookup = if (canReadContacts && contacts != null) {
-                    contacts.contactLookupUri(address)
+                    contacts.contactLookupUri(targetNumber)
                 } else null
-                val intent = if (lookup != null) {
-                    Intent(Intent.ACTION_EDIT, lookup)
+                val candidates = if (lookup != null) {
+                    listOf(
+                        Intent(Intent.ACTION_EDIT).apply {
+                            setDataAndType(lookup, ContactsContract.Contacts.CONTENT_ITEM_TYPE)
+                            putExtra("finishActivityOnSaveCompleted", true)
+                        },
+                        Intent(Intent.ACTION_VIEW, lookup),
+                    )
                 } else {
-                    Intent(Intent.ACTION_INSERT_OR_EDIT).apply {
-                        type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
-                        putExtra(ContactsContract.Intents.Insert.PHONE, address)
+                    listOf(
+                        Intent(ContactsContract.Intents.Insert.ACTION).apply {
+                            type = ContactsContract.RawContacts.CONTENT_TYPE
+                            putExtra(ContactsContract.Intents.Insert.PHONE, targetNumber)
+                            putExtra("finishActivityOnSaveCompleted", true)
+                        },
+                        Intent(Intent.ACTION_INSERT_OR_EDIT).apply {
+                            type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
+                            putExtra(ContactsContract.Intents.Insert.PHONE, targetNumber)
+                        },
+                    )
+                }
+                var launched = false
+                for (candidate in candidates) {
+                    if (activityContext !is Activity) candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        activityContext.startActivity(candidate)
+                        launched = true
+                        break
+                    } catch (_: ActivityNotFoundException) {
+                        // Try next fallback intent.
+                    } catch (_: SecurityException) {
+                        // Try next fallback intent.
                     }
-                }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(intent) }.onFailure {
-                    error = "Could not open the contacts editor."
+                }
+                if (!launched) {
+                    profileError = "Could not open the contacts editor."
                 }
             }
         },
@@ -639,9 +678,12 @@ internal fun LiveInbox(
         onOpenLink = { url ->
             val uri = runCatching { Uri.parse(url) }.getOrNull()
             if (uri != null && uri.scheme in listOf("http", "https")) {
-                val view = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(view) }.onFailure {
+                val view = Intent(Intent.ACTION_VIEW, uri).apply {
+                    if (activityContext !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { activityContext.startActivity(view) }.onFailure {
                     error = "No app available to open this link."
+                    profileError = "No app available to open this link."
                 }
             }
         },

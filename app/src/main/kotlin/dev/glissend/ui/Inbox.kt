@@ -10,10 +10,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -23,6 +26,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +39,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -74,13 +80,17 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -182,6 +192,9 @@ internal fun Inbox(
     onOpenContact: ((ContactDirectoryEntry) -> Unit)? = null,
     wallpaperAccent: Boolean = false,
     onWallpaperAccentChange: ((Boolean) -> Unit)? = null,
+    glassAppearance: GlassAppearance = GlassAppearance.Liquid,
+    onGlassAppearanceChange: ((GlassAppearance) -> Unit)? = null,
+    profileError: String? = null,
     showContactNames: Boolean = false,
     onChangeContactNames: ((Boolean) -> Unit)? = null,
     showContactPhotos: Boolean = true,
@@ -208,7 +221,11 @@ internal fun Inbox(
     var searching by remember { mutableStateOf(false) }
     var profileOpen by remember(selected?.id) { mutableStateOf(false) }
     var viewerRequest by remember { mutableStateOf<ViewerMediaRequest?>(null) }
+    var lastViewerRequest by remember { mutableStateOf<ViewerMediaRequest?>(null) }
+    if (viewerRequest != null) SideEffect { lastViewerRequest = viewerRequest }
     var actionMessage by remember(selected?.id) { mutableStateOf<TextMessage?>(null) }
+    var lastActionMessage by remember(selected?.id) { mutableStateOf<TextMessage?>(null) }
+    if (actionMessage != null) SideEffect { lastActionMessage = actionMessage }
     var callMenuOpen by remember(selected?.id) { mutableStateOf(false) }
     var jumpPinKey by remember(selected?.id) { mutableStateOf<String?>(null) }
     var highlightedPinKey by remember(selected?.id) { mutableStateOf<String?>(null) }
@@ -325,7 +342,14 @@ internal fun Inbox(
                         AnimatedContent(
                             targetState = activeTab,
                             transitionSpec = {
-                                (fadeIn(tween(180)) togetherWith fadeOut(tween(120)))
+                                val forward = targetState.ordinal > initialState.ordinal
+                                (fadeIn(tween(200)) + slideInHorizontally(tween(260, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))) {
+                                    direction * if (forward) it / 8 else -it / 8
+                                }).togetherWith(
+                                    fadeOut(tween(140)) + slideOutHorizontally(tween(220)) {
+                                        direction * if (forward) -it / 8 else it / 8
+                                    },
+                                )
                             },
                             label = "Dock tab switch",
                         ) { tab ->
@@ -376,11 +400,13 @@ internal fun Inbox(
                                         }
                                         items(filtered, key = { it.id }) { conversation ->
                                             val title = conversation.displayTitle(contactNames, groupNameProvider)
-                                            ConversationRow(
-                                                conversation, title, compact,
-                                                conversation.avatarPhoto(contactPhotos, groupPhotos, groupPhotoRevision),
-                                            ) { if (active) onSelect(conversation) }
-                                            Spacer(Modifier.height(5.dp))
+                                            Column(Modifier.animateItem()) {
+                                                ConversationRow(
+                                                    conversation, title, compact,
+                                                    conversation.avatarPhoto(contactPhotos, groupPhotos, groupPhotoRevision),
+                                                ) { if (active) onSelect(conversation) }
+                                                Spacer(Modifier.height(5.dp))
+                                            }
                                         }
                                         if (loadOlderConversations != null) item {
                                             TextButton(onClick = loadOlderConversations, modifier = Modifier.fillMaxWidth()) {
@@ -406,32 +432,64 @@ internal fun Inbox(
                                     SettingsTab(
                                         wallpaperAccent = wallpaperAccent,
                                         onWallpaperAccentChange = { onWallpaperAccentChange?.invoke(it) },
+                                        glassAppearance = glassAppearance,
+                                        onGlassAppearanceChange = { onGlassAppearanceChange?.invoke(it) },
                                         contactNames = showContactNames,
                                         changeContactNames = { onChangeContactNames?.invoke(it) },
                                         contactPhotos = showContactPhotos,
                                         changeContactPhotos = { onChangeContactPhotos?.invoke(it) },
                                         contactsDenied = contactsDenied,
+                                        onOpenLink = { url -> onOpenLink?.invoke(url) },
                                         topPadding = topInset + 77.dp,
                                     )
                                 }
                             }
                         }
                     }
-                }
-
-                // Soft top scroll-edge gradient
-                Box(
-                    Modifier.fillMaxWidth().height(topInset + 118.dp).align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.78f else 0.96f),
-                                    colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.48f else 0.84f),
-                                    Color.Transparent,
+                    // Soft top scroll-edge gradient inside hazeSource so glass samples the faded backdrop
+                    Box(
+                        Modifier.fillMaxWidth().height(topInset + 138.dp).align(Alignment.TopCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.86f else 1.0f),
+                                    0.48f to colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.64f else 1.0f),
+                                    0.70f to colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.36f else 0.90f),
+                                    0.88f to colours.background.copy(alpha = if (showingThread && chatWallpaper !is ChatWallpaper.Default) 0.12f else 0.42f),
+                                    1.0f to Color.Transparent,
                                 ),
                             ),
-                        ),
-                )
+                    )
+                    if (!showingThread) {
+                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                            Box(
+                                Modifier.fillMaxWidth().height(if (searching) 124.dp else 114.dp)
+                                    .background(
+                                        if (searching) {
+                                            Brush.verticalGradient(
+                                                0.0f to Color.Transparent,
+                                                0.34f to colours.background.copy(alpha = 0.72f),
+                                                0.66f to colours.background.copy(alpha = 0.98f),
+                                                1.0f to colours.background,
+                                            )
+                                        } else {
+                                            Brush.verticalGradient(
+                                                0.0f to Color.Transparent,
+                                                0.45f to colours.background.copy(alpha = 0.34f),
+                                                0.82f to colours.background.copy(alpha = 0.80f),
+                                                1.0f to colours.background.copy(alpha = 0.95f),
+                                            )
+                                        },
+                                    ),
+                            )
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .background(colours.background)
+                                    .navigationBarsPadding()
+                                    .imePadding(),
+                            )
+                        }
+                    }
+                }
 
                 // Floating top bar
                 Column(
@@ -439,7 +497,10 @@ internal fun Inbox(
                         .padding(start = 24.dp, end = 24.dp, top = 17.dp)
                         .onSizeChanged { headerHeight = it.height },
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 49.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (showingThread) {
                             GlassSurface(input, Modifier.size(49.dp), onClick = { if (active) onBack() }) {
                                 Glyph(Symbol.Back, "Back")
@@ -517,8 +578,15 @@ internal fun Inbox(
                                     Text("Glissend", color = colours.onBackground, style = type.titleMedium)
                                 }
                             }
-                            if (activeTab != DockTab.Settings) {
-                                Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.weight(1f))
+                            AnimatedVisibility(
+                                visible = activeTab != DockTab.Settings,
+                                enter = fadeIn(tween(180)) + scaleIn(
+                                    initialScale = 0.80f,
+                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                                ),
+                                exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.80f),
+                            ) {
                                 GlassSurface(
                                     input,
                                     Modifier.size(49.dp),
@@ -552,19 +620,6 @@ internal fun Inbox(
                         }
                     }
                 } else {
-                    // Soft bottom scroll-edge gradient beneath the floating dock
-                    Box(
-                        Modifier.fillMaxWidth().height(112.dp).align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        colours.background.copy(alpha = 0.72f),
-                                        colours.background.copy(alpha = 0.94f),
-                                    ),
-                                ),
-                            ),
-                    )
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()
                             .onSizeChanged { dockHeight = it.height }
@@ -598,34 +653,41 @@ internal fun Inbox(
 
                 }
 
-                // Long-press Liquid Glass Reaction & Action Overlay
-                val focusMessage = actionMessage
-                if (focusMessage != null && active && showingThread) {
-                    val reactions = resolvedThread.reactionsByMessageKey[focusMessage.threadKey].orEmpty()
-                    val isPinned = focusMessage.pinKey() in pinnedKeys
-                    val canReact = onReact != null && conversation != null && conversation.address.isNotEmpty() && !focusMessage.downloadable
-                    val canCopy = !(focusMessage.captionlessMedia && focusMessage.imageParts.isNotEmpty()) && focusMessage.body.isNotBlank()
-                    val canDelete = !focusMessage.locked && onDeleteMessage != null
-                    MessageActionOverlay(
-                        input = input,
-                        message = focusMessage,
-                        reactions = reactions,
-                        isPinned = isPinned,
-                        canReact = canReact,
-                        canCopy = canCopy,
-                        canDelete = canDelete,
-                        onReact = { emoji ->
-                            val alreadyMine = reactions.any { it.outgoing && it.emoji == emoji }
-                            onReact?.invoke(focusMessage, emoji, alreadyMine)
-                        },
-                        onTogglePin = { onTogglePin?.invoke(focusMessage) },
-                        onCopy = {
-                            val clipboard = context.getSystemService(ClipboardManager::class.java)
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("Message", focusMessage.body))
-                        },
-                        onDelete = { onDeleteMessage?.invoke(focusMessage) },
-                        onDismiss = { actionMessage = null },
-                    )
+                // Long-press Liquid Glass Reaction & Action Overlay with choreographed enter/exit
+                val overlayTarget = actionMessage ?: lastActionMessage
+                AnimatedVisibility(
+                    visible = actionMessage != null && active && showingThread,
+                    enter = fadeIn(tween(160)),
+                    exit = fadeOut(tween(170)),
+                ) {
+                    if (overlayTarget != null) {
+                        val reactions = resolvedThread.reactionsByMessageKey[overlayTarget.threadKey].orEmpty()
+                        val isPinned = overlayTarget.pinKey() in pinnedKeys
+                        val canReact = onReact != null && conversation != null && conversation.address.isNotEmpty() && !overlayTarget.downloadable
+                        val canCopy = !(overlayTarget.captionlessMedia && overlayTarget.imageParts.isNotEmpty()) && overlayTarget.body.isNotBlank()
+                        val canDelete = !overlayTarget.locked && onDeleteMessage != null
+                        MessageActionOverlay(
+                            input = input,
+                            visible = actionMessage != null,
+                            message = overlayTarget,
+                            reactions = reactions,
+                            isPinned = isPinned,
+                            canReact = canReact,
+                            canCopy = canCopy,
+                            canDelete = canDelete,
+                            onReact = { emoji ->
+                                val alreadyMine = reactions.any { it.outgoing && it.emoji == emoji }
+                                onReact?.invoke(overlayTarget, emoji, alreadyMine)
+                            },
+                            onTogglePin = { onTogglePin?.invoke(overlayTarget) },
+                            onCopy = {
+                                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Message", overlayTarget.body))
+                            },
+                            onDelete = { onDeleteMessage?.invoke(overlayTarget) },
+                            onDismiss = { actionMessage = null },
+                        )
+                    }
                 }
             }
         }
@@ -680,16 +742,17 @@ internal fun Inbox(
                     onSelectWallpaperPreset = { presetId -> onSelectWallpaperPreset?.invoke(presetId) },
                     onPickWallpaperPhoto = { onPickWallpaperPhoto?.invoke() },
                     onClearWallpaper = { onClearWallpaper?.invoke() },
+                    profileError = profileError,
                 )
             }
         }
 
         // Edge-to-edge full-screen immersive image viewer
-        val activeViewer = viewerRequest
+        val activeViewer = viewerRequest ?: lastViewerRequest
         AnimatedVisibility(
-            visible = activeViewer != null,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(160)),
+            visible = viewerRequest != null,
+            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.92f, animationSpec = spring(dampingRatio = 0.78f, stiffness = 400f)),
+            exit = fadeOut(tween(170)) + scaleOut(targetScale = 0.92f),
         ) {
             if (activeViewer != null) {
                 FullScreenImageViewer(
@@ -738,10 +801,22 @@ internal fun Atmosphere(modifier: Modifier) {
 private fun ConversationRow(conversation: Conversation, title: String, compact: Boolean, photo: Bitmap?, onClick: () -> Unit) {
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 460f),
+        label = "Conversation row press",
+    )
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+        Modifier.fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(22.dp))
             .background(colours.surface.copy(alpha = if (conversation.unread) 0.68f else 0.32f))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -784,6 +859,7 @@ private fun Avatar(conversation: Conversation, title: String, photo: Bitmap?, mo
                 if (',' in conversation.address) "Group photo" else "Contact photo",
                 Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
             )
         } else {
             val ink = Color(0xFF13293B)
@@ -862,6 +938,7 @@ private fun Thread(
 ) {
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
+    val haptic = LocalHapticFeedback.current
     val scroll = rememberLazyListState()
     val newestKey = messages.firstOrNull()?.threadKey
     var previousNewestKey by remember { mutableStateOf<Long?>(null) }
@@ -903,7 +980,7 @@ private fun Thread(
             else RoundedCornerShape(20.dp, 20.dp, 20.dp, 5.dp)
 
             Row(
-                Modifier.fillMaxWidth().semantics { isTraversalGroup = true },
+                Modifier.fillMaxWidth().animateItem().semantics { isTraversalGroup = true },
                 horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start,
             ) {
                 Column(
@@ -929,9 +1006,20 @@ private fun Thread(
                                 }
                             }
                             if (!message.captionlessMedia || message.imageParts.isEmpty()) {
+                                val bubbleInteraction = remember { MutableInteractionSource() }
+                                val bubblePressed by bubbleInteraction.collectIsPressedAsState()
+                                val bubbleScale by animateFloatAsState(
+                                    targetValue = if (bubblePressed) 0.95f else 1f,
+                                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 460f),
+                                    label = "Bubble hold scale",
+                                )
                                 Text(
                                     message.body,
                                     Modifier.widthIn(max = 305.dp)
+                                        .graphicsLayer {
+                                            scaleX = bubbleScale
+                                            scaleY = bubbleScale
+                                        }
                                         .clip(bubbleShape)
                                         .background(if (message.outgoing) colours.primary else colours.surface)
                                         .then(
@@ -939,8 +1027,13 @@ private fun Thread(
                                             else Modifier,
                                         )
                                         .combinedClickable(
+                                            interactionSource = bubbleInteraction,
+                                            indication = null,
                                             onClick = {},
-                                            onLongClick = { onLongPressMessage(message) },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onLongPressMessage(message)
+                                            },
                                         )
                                         .padding(horizontal = 15.dp, vertical = 10.dp),
                                     color = if (message.outgoing) colours.onPrimary else colours.onSurface,
@@ -991,7 +1084,11 @@ private fun Thread(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (isPinned) {
+                            AnimatedVisibility(
+                                visible = isPinned,
+                                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.5f),
+                                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.5f),
+                            ) {
                                 Glyph(Symbol.Pin, "Pinned", colours.primary, size = 12.dp)
                             }
                             if (label != null) {

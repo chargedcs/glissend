@@ -19,7 +19,7 @@ internal fun readAvatar(source: ImageDecoder.Source): Bitmap? = try {
     ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val size = info.size
-        val ratio = (160f / maxOf(size.width, size.height)).coerceAtMost(1f)
+        val ratio = (384f / maxOf(size.width, size.height)).coerceAtMost(1f)
         decoder.setTargetSize(
             (size.width * ratio).roundToInt().coerceAtLeast(1),
             (size.height * ratio).roundToInt().coerceAtLeast(1),

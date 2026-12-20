@@ -195,11 +195,14 @@ private fun resolveNotificationSender(
     val number = dialablePhoneNumber(rawSender) ?: return null
     return runCatching {
         val uri = PhoneLookup.CONTENT_FILTER_URI.buildUpon().appendPath(number).build()
-        val cols = arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.PHOTO_THUMBNAIL_URI)
+        val cols = arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.PHOTO_URI, PhoneLookup.PHOTO_THUMBNAIL_URI)
         context.contentResolver.query(uri, cols, null, null, null)?.use { rows ->
             if (!rows.moveToFirst()) return@use null
             val name = if (includeName) rows.getString(0)?.trim().orEmpty() else ""
-            val photoUri = if (includePhoto) rows.getString(1)?.let(Uri::parse) else null
+            val photoUri = if (includePhoto) {
+                (rows.getString(1)?.takeIf(String::isNotBlank)
+                    ?: rows.getString(2)?.takeIf(String::isNotBlank))?.let(Uri::parse)
+            } else null
             val icon = photoUri?.let {
                 runCatching {
                     val bitmap = readAvatar(android.graphics.ImageDecoder.createSource(context.contentResolver, it))

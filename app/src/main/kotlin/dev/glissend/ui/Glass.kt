@@ -1,11 +1,14 @@
 package dev.glissend.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -112,21 +116,67 @@ internal fun GlassSurface(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val colours = MaterialTheme.colorScheme
+    val appearance = LocalGlassAppearance.current
+    val isFrosted = appearance == GlassAppearance.Frosted
+    val isDark = colours.background.luminance() < 0.5f
     val interaction = remember { MutableInteractionSource() }
-    val style = remember(shape, tint) {
+    val satinBacking by animateColorAsState(
+        targetValue = if (isFrosted) {
+            if (isDark) lerp(colours.surface, colours.onSurface, 0.14f).copy(alpha = 0.88f)
+            else lerp(colours.surface, colours.primary, 0.06f).copy(alpha = 0.88f)
+        } else Color.Transparent,
+        animationSpec = tween(240),
+        label = "Glass surface backing",
+    )
+    val frostedBorder = remember(isFrosted, isDark, colours.outlineVariant) {
+        if (isFrosted) {
+            if (isDark) Color.White.copy(alpha = 0.14f)
+            else colours.outlineVariant.copy(alpha = 0.46f)
+        } else null
+    }
+    val style = remember(shape, tint, isFrosted) {
         GlassStyle.regular.then {
             shape(shape)
-            optics { copy(refractionDisplacement = 21.dp) }
+            surfaceProfile(SurfaceProfile.Squircle)
+            if (isFrosted) {
+                optics {
+                    copy(
+                        blurRadius = OpticalSizeValue.Fixed(32.dp),
+                        refractionDisplacement = 8.dp,
+                        refractionProfile = RefractionProfile.Edge(8.dp),
+                        refractionStrength = 0.28f,
+                    )
+                }
+                specularIntensity(0.20f)
+                ambientResponse(0.10f)
+                chromaticAberrationStrength(0f)
+                edgeShadow(Color.Black.copy(alpha = 0.18f))
+            } else {
+                optics {
+                    copy(
+                        refractionDisplacement = 22.dp,
+                        refractionProfile = RefractionProfile.Edge(18.dp),
+                        refractionStrength = 0.80f,
+                    )
+                }
+                chromaticAberrationMode(ChromaticAberrationMode.Simple)
+                chromaticAberrationStrength(0.08f)
+                specularIntensity(0.62f)
+                ambientResponse(0.24f)
+                edgeShadow(Color.Black.copy(alpha = 0.22f))
+            }
             if (tint != Color.Transparent) tint(tint)
+            hovered { lightingIntensity(0.55f) }
             focused { lightingIntensity(0.55f) }
             pressed {
                 animate(
-                    toSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium),
-                    fromSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow),
+                    toSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMedium),
+                    fromSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
                 ) {
-                    scale(0.97f)
+                    scale(0.96f)
                     lightingIntensity(0.92f)
-                    refractionMultiplier(1.13f)
+                    refractionMultiplier(if (isFrosted) 1.04f else 1.15f)
                     whitePointDelta(0.06f)
                 }
             }
@@ -142,7 +192,9 @@ internal fun GlassSurface(
                 style = style,
                 interactionSource = interaction,
                 interactionTransformTarget = GlassTransformTarget.MaterialAndContent,
-            ),
+            )
+            .then(if (satinBacking != Color.Transparent) Modifier.clip(shape).background(satinBacking) else Modifier)
+            .then(if (frostedBorder != null) Modifier.border(0.8.dp, frostedBorder, shape) else Modifier),
         contentAlignment = Alignment.Center,
         content = content,
     )
@@ -207,6 +259,7 @@ internal fun GlassSegmentedTabs(
 ) {
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
+    val isFrosted = LocalGlassAppearance.current == GlassAppearance.Frosted
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -219,8 +272,10 @@ internal fun GlassSegmentedTabs(
     var trackWidthPx by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
     var hovering by remember { mutableStateOf(false) }
+    var hoveredSlot by remember { mutableIntStateOf(-1) }
     var lastHapticSlot by remember { mutableIntStateOf(selectedIndex) }
     var pointerBiasX by remember { mutableFloatStateOf(0f) }
+    var pointerBiasY by remember { mutableFloatStateOf(-0.35f) }
     val slotPosition = remember { Animatable(selectedIndex.toFloat()) }
     val velocityStretch = remember { Animatable(0f) }
 
@@ -230,8 +285,8 @@ internal fun GlassSegmentedTabs(
             if (delta > 0.01f) {
                 launch {
                     velocityStretch.animateTo(
-                        targetValue = (delta * 0.14f).coerceAtMost(0.18f),
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+                        targetValue = (delta * 0.14f).coerceAtMost(0.20f),
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f),
                     )
                     velocityStretch.animateTo(
                         targetValue = 0f,
@@ -240,7 +295,7 @@ internal fun GlassSegmentedTabs(
                 }
                 slotPosition.animateTo(
                     targetValue = selectedIndex.toFloat(),
-                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 380f),
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
                 )
             }
         }
@@ -248,53 +303,97 @@ internal fun GlassSegmentedTabs(
 
     val liftProgress by animateFloatAsState(
         targetValue = if (dragging) 1f else if (hovering) 0.55f else 0f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "Segmented lens lift",
     )
 
-    val outerStyle = remember(colours.surface) {
+    val isDark = colours.background.luminance() < 0.5f
+    val outerBacking by animateColorAsState(
+        targetValue = if (isFrosted) {
+            if (isDark) lerp(colours.surface, colours.onSurface, 0.14f).copy(alpha = 0.88f)
+            else lerp(colours.surface, colours.primary, 0.06f).copy(alpha = 0.88f)
+        } else colours.surface.copy(alpha = 0.24f),
+        animationSpec = tween(240),
+        label = "Segmented outer backing",
+    )
+    val outerStyle = remember(colours.surface, isFrosted) {
         GlassStyle.regular.then {
             shape(GlassPill)
             surfaceProfile(SurfaceProfile.Squircle)
-            tint(colours.surface.copy(alpha = 0.62f))
+            tint(colours.surface.copy(alpha = if (isFrosted) 0.62f else 0.28f))
             optics {
                 copy(
-                    blurRadius = OpticalSizeValue.Fixed(16.dp),
-                    refractionDisplacement = 18.dp,
-                    refractionProfile = RefractionProfile.Edge(14.dp),
+                    blurRadius = OpticalSizeValue.Fixed(if (isFrosted) 32.dp else 14.dp),
+                    refractionDisplacement = if (isFrosted) 8.dp else 24.dp,
+                    refractionProfile = RefractionProfile.Edge(if (isFrosted) 8.dp else 18.dp),
+                    refractionStrength = if (isFrosted) 0.28f else 0.80f,
                 )
             }
-            edgeShadow(Color.Black.copy(alpha = 0.24f))
+            if (!isFrosted) {
+                chromaticAberrationMode(ChromaticAberrationMode.Simple)
+                chromaticAberrationStrength(0.08f)
+            }
+            specularIntensity(if (isFrosted) 0.22f else 0.62f)
+            ambientResponse(if (isFrosted) 0.10f else 0.26f)
+            edgeShadow(Color.Black.copy(alpha = if (isFrosted) 0.18f else 0.26f))
         }
     }
-    val lensStyle = remember(colours.primary, colours.surface) {
+    val lensStyle = remember(colours.primary, colours.surface, isFrosted) {
         GlassStyle.clear.then {
             shape(GlassPill)
             surfaceProfile(SurfaceProfile.Squircle)
             val lift = liftProgress.coerceIn(0f, 1f)
-            val motion = (abs(velocityStretch.value) * 4f).coerceIn(0f, 1f)
+            val motion = (abs(velocityStretch.value) * 4.2f).coerceIn(0f, 1f)
             val active = maxOf(lift, motion)
             optics {
                 copy(
-                    refractionDisplacement = (10f + 12f * active).dp,
-                    refractionProfile = RefractionProfile.Edge((10f + 6f * active).dp),
-                    refractionStrength = 0.55f + 0.35f * active,
+                    refractionDisplacement = (if (isFrosted) 8f else 12f + 16f * active).dp,
+                    refractionProfile = RefractionProfile.Edge((10f + 7f * active).dp),
+                    refractionStrength = 0.58f + 0.36f * active,
                 )
             }
-            tint(lerp(colours.primary.copy(alpha = 0.24f), colours.surface.copy(alpha = 0.14f), active))
-            specularIntensity(0.45f + 0.42f * active)
-            ambientResponse(0.20f + 0.32f * active)
+            tint(lerp(colours.primary.copy(alpha = 0.18f), colours.surface.copy(alpha = 0.14f), active))
+            specularIntensity(0.52f + 0.42f * active)
+            ambientResponse(0.24f + 0.34f * active)
             chromaticAberrationMode(ChromaticAberrationMode.Simple)
-            chromaticAberrationStrength(0.04f + 0.18f * active)
-            edgeShadow(Color.Black.copy(alpha = 0.16f + 0.12f * active))
-            lightPosition(BiasAlignment(pointerBiasX.coerceIn(-1f, 1f), -0.35f))
+            chromaticAberrationStrength(0.06f + 0.20f * active)
+            edgeShadow(Color.Black.copy(alpha = 0.18f + 0.14f * active))
+            lightPosition(BiasAlignment(pointerBiasX.coerceIn(-1f, 1f), pointerBiasY.coerceIn(-1f, 1f)))
         }
+    }
+    val outerRim = remember(colours.primary, colours.outlineVariant, isFrosted) {
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = if (isFrosted) 0.28f else 0.34f),
+                colours.primary.copy(alpha = 0.18f),
+                colours.outlineVariant.copy(alpha = 0.38f),
+            ),
+        )
+    }
+    val activePillFill = remember(colours.primary, colours.surface, isFrosted) {
+        Brush.verticalGradient(
+            listOf(
+                lerp(colours.primary, Color.White, 0.20f).copy(alpha = if (isFrosted) 0.30f else 0.24f),
+                colours.primary.copy(alpha = if (isFrosted) 0.22f else 0.16f),
+            ),
+        )
+    }
+    val activePillBorder = remember(colours.primary) {
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.42f),
+                colours.primary.copy(alpha = 0.42f),
+            ),
+        )
     }
 
     Box(
-        modifier = modifier.fillMaxWidth().height(50.dp)
+        modifier = modifier.fillMaxWidth().height(56.dp)
             .hazeGlass(input = input, style = outerStyle)
-            .padding(4.dp)
+            .clip(GlassPill)
+            .background(outerBacking)
+            .border(0.9.dp, outerRim, GlassPill)
+            .padding(5.dp)
             .onSizeChanged { trackWidthPx = it.width }
             .pointerInput(count) {
                 awaitPointerEventScope {
@@ -302,13 +401,18 @@ internal fun GlassSegmentedTabs(
                         val event = awaitPointerEvent()
                         when (event.type) {
                             PointerEventType.Enter, PointerEventType.Move -> {
-                                val x = event.changes.firstOrNull()?.position?.x ?: continue
+                                val pos = event.changes.firstOrNull()?.position ?: continue
                                 if (trackWidthPx > 0) {
-                                    pointerBiasX = ((x / trackWidthPx) * 2f - 1f).coerceIn(-1f, 1f)
+                                    pointerBiasX = ((pos.x / trackWidthPx) * 2f - 1f).coerceIn(-1f, 1f)
+                                    pointerBiasY = ((pos.y / size.height.coerceAtLeast(1)) * 2f - 1f).coerceIn(-1f, 1f)
+                                    hoveredSlot = ((pos.x / trackWidthPx) * count).toInt().coerceIn(0, count - 1)
                                 }
                                 if (event.type == PointerEventType.Enter) hovering = true
                             }
-                            PointerEventType.Exit -> hovering = false
+                            PointerEventType.Exit -> {
+                                hovering = false
+                                hoveredSlot = -1
+                            }
                         }
                     }
                 }
@@ -323,8 +427,9 @@ internal fun GlassSegmentedTabs(
                     val initialSlot = (down.position.x / slotWidth - 0.5f).coerceIn(0f, (count - 1).toFloat())
                     lastHapticSlot = initialSlot.roundToInt()
                     pointerBiasX = ((down.position.x / width) * 2f - 1f).coerceIn(-1f, 1f)
+                    pointerBiasY = ((down.position.y / size.height.coerceAtLeast(1)) * 2f - 1f).coerceIn(-1f, 1f)
                     scope.launch {
-                        slotPosition.animateTo(initialSlot, spring(dampingRatio = 0.8f, stiffness = 560f))
+                        slotPosition.animateTo(initialSlot, spring(dampingRatio = 0.78f, stiffness = 540f))
                     }
                     var currentSlot = initialSlot
                     while (true) {
@@ -336,13 +441,14 @@ internal fun GlassSegmentedTabs(
                         lastX = x
                         change.consume()
                         pointerBiasX = ((x / width) * 2f - 1f).coerceIn(-1f, 1f)
+                        pointerBiasY = ((change.position.y / size.height.coerceAtLeast(1)) * 2f - 1f).coerceIn(-1f, 1f)
                         currentSlot = (x / slotWidth - 0.5f).coerceIn(0f, (count - 1).toFloat())
                         val nearest = currentSlot.roundToInt().coerceIn(0, count - 1)
                         if (nearest != lastHapticSlot) {
                             lastHapticSlot = nearest
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        val stretch = (abs(dx) / slotWidth * 0.45f).coerceIn(0f, 0.16f)
+                        val stretch = (abs(dx) / slotWidth * 0.52f).coerceIn(0f, 0.20f)
                         scope.launch {
                             slotPosition.snapTo(currentSlot)
                             velocityStretch.snapTo(stretch)
@@ -351,38 +457,55 @@ internal fun GlassSegmentedTabs(
                     val chosen = currentSlot.roundToInt().coerceIn(0, count - 1)
                     dragging = false
                     scope.launch {
-                        velocityStretch.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 340f))
-                        slotPosition.animateTo(chosen.toFloat(), spring(dampingRatio = 0.74f, stiffness = 400f))
+                        velocityStretch.animateTo(0f, spring(dampingRatio = 0.70f, stiffness = 340f))
+                        slotPosition.animateTo(chosen.toFloat(), spring(dampingRatio = 0.72f, stiffness = 400f))
                     }
                     onSelect(chosen)
                 }
             },
     ) {
         val slotWidthDp = with(density) { (trackWidthPx.toFloat() / count).toDp() }
-        // Base resting highlight pill beneath labels for crisp legibility
+        val slotW = trackWidthPx.toFloat() / count
+
+        // Soft hover indicator under pointer
+        if (trackWidthPx > 0 && hovering && hoveredSlot in 0 until count && !dragging) {
+            Box(
+                Modifier.fillMaxHeight()
+                    .offset { IntOffset((hoveredSlot * slotW).roundToInt(), 0) }
+                    .width(slotWidthDp)
+                    .clip(GlassPill)
+                    .background(colours.onSurface.copy(alpha = 0.07f)),
+            )
+        }
+
+        // Tactile luminous pill capsule behind the active item
         if (trackWidthPx > 0) {
-            val slotW = trackWidthPx.toFloat() / count
             Box(
                 Modifier.fillMaxHeight()
                     .offset { IntOffset((slotPosition.value * slotW).roundToInt(), 0) }
                     .width(slotWidthDp)
                     .graphicsLayer {
                         val s = velocityStretch.value
-                        scaleX = 1f + s
-                        scaleY = 1f - s * 0.25f + liftProgress * 0.04f
+                        scaleX = 1f + s + liftProgress * 0.02f
+                        scaleY = 1f - s * 0.24f + liftProgress * 0.05f
                         transformOrigin = TransformOrigin.Center
                     }
                     .clip(GlassPill)
-                    .background(colours.primary.copy(alpha = 0.18f)),
+                    .background(activePillFill)
+                    .border(0.9.dp, activePillBorder, GlassPill),
             )
         }
-        // Labels layer sampled by the moving clear-glass lens
+
+        // Labels layer captured by the moving refractive droplet
         Row(
             Modifier.fillMaxSize().hazeSource(tabsContentHaze),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             labels.forEachIndexed { index, label ->
                 val isSelected = index == selectedIndex
+                val displaySlot = if (dragging) slotPosition.value else selectedIndex.toFloat()
+                val proximity = (1f - abs(displaySlot - index)).coerceIn(0f, 1f)
+                val fg = lerp(colours.onSurfaceVariant, colours.onBackground, proximity)
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
                         .clip(GlassPill)
@@ -391,34 +514,45 @@ internal fun GlassSegmentedTabs(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             role = Role.Tab,
-                            onClick = { onSelect(index) },
+                            onClick = {
+                                if (index != selectedIndex) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                onSelect(index)
+                            },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         label,
-                        color = if (isSelected) colours.onBackground else colours.onSurfaceVariant,
+                        color = fg,
                         style = type.labelMedium.copy(fontSize = 11.5.sp, letterSpacing = (-0.2).sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 2.dp),
+                        modifier = Modifier
+                            .graphicsLayer {
+                                val boost = 1f + proximity * (if (dragging) 0.08f else 0.03f)
+                                scaleX = boost
+                                scaleY = boost
+                            }
+                            .padding(horizontal = 2.dp),
                     )
                 }
             }
         }
-        // Refractive clear-glass droplet riding over labels during press/drag/hover/transition
+
+        // Moving clear-glass refractive droplet riding over labels during press/drag/hover/transition
         if (trackWidthPx > 0) {
-            val slotW = trackWidthPx.toFloat() / count
-            val showRefraction = liftProgress > 0.02f || abs(velocityStretch.value) > 0.01f
-            if (showRefraction) {
+            val activeEnergy = maxOf(liftProgress, abs(velocityStretch.value) * 4f)
+            if (activeEnergy > 0.02f) {
                 Box(
                     Modifier.fillMaxHeight()
                         .offset { IntOffset((slotPosition.value * slotW).roundToInt(), 0) }
                         .width(slotWidthDp)
                         .graphicsLayer {
                             val s = velocityStretch.value
-                            scaleX = 1f + s + liftProgress * 0.03f
-                            scaleY = 1f - s * 0.22f + liftProgress * 0.06f
+                            scaleX = 1f + s + liftProgress * 0.04f
+                            scaleY = 1f - s * 0.24f + liftProgress * 0.08f
                             transformOrigin = TransformOrigin.Center
                         }
                         .hazeGlass(input = tabsContentInput, style = lensStyle),

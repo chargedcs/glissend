@@ -6,6 +6,18 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.Telephony.Mms
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -87,34 +100,33 @@ internal fun ChatWallpaperBackdrop(
 ) {
     val colours = MaterialTheme.colorScheme
     val night = colours.background.red < 0.35f
-    when (wallpaper) {
-        is ChatWallpaper.Default -> Box(modifier)
-        is ChatWallpaper.Preset -> {
-            val preset = wallpaperPresets.firstOrNull { it.id == wallpaper.id }
-            if (preset == null) Box(modifier)
-            else {
-                val stops = if (night) preset.darkColors else preset.lightColors
-                Box(
-                    modifier.background(
-                        Brush.linearGradient(colors = stops),
-                    ),
-                )
+    Crossfade(targetState = wallpaper, animationSpec = tween(320), modifier = modifier, label = "Chat wallpaper") { target ->
+        when (target) {
+            is ChatWallpaper.Default -> Box(Modifier.fillMaxSize())
+            is ChatWallpaper.Preset -> {
+                val preset = wallpaperPresets.firstOrNull { it.id == target.id }
+                if (preset == null) Box(Modifier.fillMaxSize())
+                else {
+                    val stops = if (night) preset.darkColors else preset.lightColors
+                    Box(Modifier.fillMaxSize().background(Brush.linearGradient(colors = stops)))
+                }
             }
-        }
-        is ChatWallpaper.Photo -> {
-            Box(modifier) {
-                if (photo != null) {
-                    Image(
-                        remember(photo) { photo.asImageBitmap() },
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                    Box(
-                        Modifier.fillMaxSize().background(
-                            if (night) Color.Black.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.28f),
-                        ),
-                    )
+            is ChatWallpaper.Photo -> {
+                Box(Modifier.fillMaxSize()) {
+                    if (photo != null) {
+                        Image(
+                            remember(photo) { photo.asImageBitmap() },
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            filterQuality = FilterQuality.High,
+                        )
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                if (night) Color.Black.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.28f),
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -148,14 +160,19 @@ internal fun ConversationProfile(
     onSelectWallpaperPreset: (String?) -> Unit,
     onPickWallpaperPhoto: () -> Unit,
     onClearWallpaper: () -> Unit,
+    profileError: String? = null,
 ) {
     BackHandler(onBack = onBack)
     val colours = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val haze = rememberHazeState()
-    val input = remember(haze) {
-        HazeInput.Sources(state = haze, retention = HazeSourceRetention.ClearWhenUnavailable)
+    val backdropHaze = rememberHazeState()
+    val backdropInput = remember(backdropHaze) {
+        HazeInput.Sources(state = backdropHaze, retention = HazeSourceRetention.ClearWhenUnavailable)
+    }
+    val scrollHaze = rememberHazeState()
+    val scrollInput = remember(scrollHaze) {
+        HazeInput.Sources(state = scrollHaze, retention = HazeSourceRetention.ClearWhenUnavailable)
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -167,8 +184,11 @@ internal fun ConversationProfile(
     val tabLabels = remember { listOf("Links", "Media", "Pinned", "Wallpaper") }
 
     Box(Modifier.fillMaxSize().background(colours.background)) {
-        Box(Modifier.fillMaxSize().hazeSource(haze)) {
+        // Sibling backdrop captured by the Profile pill bar & action pills (no self-capture!)
+        Box(Modifier.fillMaxSize().hazeSource(backdropHaze)) {
             Atmosphere(Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().hazeSource(scrollHaze)) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().navigationBarsPadding(),
                 contentPadding = PaddingValues(start = 21.dp, end = 21.dp, top = topInset + 72.dp, bottom = 48.dp),
@@ -259,13 +279,23 @@ internal fun ConversationProfile(
 
                         Spacer(Modifier.height(16.dp))
 
+                        if (profileError != null) {
+                            Text(
+                                profileError,
+                                style = type.bodyMedium,
+                                color = colours.error,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            )
+                        }
+
                         // Quick actions
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (!isGroup && dialNumber != null && onCall != null) {
-                                GlassSurface(input, onClick = { onCall(dialNumber) }) {
+                                GlassSurface(backdropInput, onClick = { onCall(dialNumber) }) {
                                     Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Glyph(Symbol.Call, null, colours.primary, size = 18.dp)
                                         Spacer(Modifier.width(6.dp))
@@ -274,7 +304,7 @@ internal fun ConversationProfile(
                                 }
                             }
                             if (isGroup && onRenameGroup != null) {
-                                GlassSurface(input, onClick = { renameDialogOpen = true }) {
+                                GlassSurface(backdropInput, onClick = { renameDialogOpen = true }) {
                                     Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Glyph(Symbol.Edit, null, colours.primary, size = 18.dp)
                                         Spacer(Modifier.width(6.dp))
@@ -283,7 +313,7 @@ internal fun ConversationProfile(
                                 }
                             }
                             if (isGroup && groupKey != null && onPickGroupPhoto != null) {
-                                GlassSurface(input, onClick = { groupMenuOpen = true }) {
+                                GlassSurface(backdropInput, onClick = { groupMenuOpen = true }) {
                                     Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Glyph(Symbol.Photo, null, colours.primary, size = 18.dp)
                                         Spacer(Modifier.width(6.dp))
@@ -293,7 +323,7 @@ internal fun ConversationProfile(
                             }
                             if (onDeleteConversation != null) {
                                 GlassSurface(
-                                    input,
+                                    backdropInput,
                                     modifier = Modifier.semantics { contentDescription = "Delete conversation" },
                                     tint = colours.error.copy(alpha = 0.14f),
                                     onClick = onDeleteConversation,
@@ -309,225 +339,241 @@ internal fun ConversationProfile(
                     }
                 }
 
-                // Liquid glass segmented tab switcher
+                // Aesthetic floating glass pill bar
                 item(key = "profile-tabs") {
                     GlassSegmentedTabs(
-                        input = input,
+                        input = backdropInput,
                         labels = tabLabels,
                         selectedIndex = selectedTab,
                         onSelect = { selectedTab = it },
-                        modifier = Modifier.padding(vertical = 4.dp),
+                        modifier = Modifier.padding(vertical = 6.dp),
                     )
                 }
 
-                // Active tab content
-                when (selectedTab) {
-                    0 -> {
-                        if (links.isEmpty()) {
-                            item(key = "links-empty") {
-                                EmptyTabCard(Symbol.Link, "No links shared yet", "Links sent in this conversation will appear here.")
-                            }
-                        } else {
-                            items(links, key = { it.normalizedUrl }) { link ->
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(colours.surface.copy(alpha = 0.56f))
-                                        .clickable { onOpenLink(link.normalizedUrl) }
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                                            .background(colours.primary.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Glyph(Symbol.Link, null, colours.primary, size = 18.dp)
-                                    }
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(link.host, style = type.titleMedium, color = colours.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(link.url, style = type.bodyMedium, color = colours.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (link.snippet.isNotBlank() && link.snippet != link.url) {
-                                            Text(link.snippet, style = type.labelMedium, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    1 -> {
-                        if (attachments.isEmpty()) {
-                            item(key = "media-empty") {
-                                EmptyTabCard(Symbol.Gallery, "No attachments yet", "Photos shared in this conversation will appear here.")
-                            }
-                        } else {
-                            val rows = attachments.chunked(3)
-                            items(rows.size, key = { "media-row-$it" }) { rowIndex ->
-                                val rowItems = rows[rowIndex]
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    rowItems.forEachIndexed { colIndex, attachment ->
-                                        val globalIndex = rowIndex * 3 + colIndex
-                                        Box(
-                                            Modifier.weight(1f).aspectRatio(1f)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(colours.surface.copy(alpha = 0.56f))
-                                                .clickable { onOpenAttachment(attachments, globalIndex) },
-                                        ) {
-                                            ProfileThumbnail(ContentUris.withAppendedId(profileMediaParts, attachment.partId))
-                                        }
-                                    }
-                                    repeat(3 - rowItems.size) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    2 -> {
-                        if (pinnedMessages.isEmpty()) {
-                            item(key = "pins-empty") {
-                                EmptyTabCard(Symbol.Pin, "No pinned messages", "Press and hold any message to pin it locally.")
-                            }
-                        } else {
-                            items(pinnedMessages, key = { it.pinKey() }) { message ->
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(colours.surface.copy(alpha = 0.56f))
-                                        .clickable { onJumpToPinned(message) }
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        Modifier.size(38.dp).clip(CircleShape)
-                                            .background(colours.primary.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Glyph(Symbol.Pin, null, colours.primary, size = 18.dp)
-                                    }
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            if (message.captionlessMedia && message.imageParts.isNotEmpty()) "Photo" else message.body,
-                                            style = type.bodyLarge,
-                                            color = colours.onBackground,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            if (message.outgoing) "You" else "Contact",
-                                            style = type.labelMedium,
-                                            color = colours.onSurfaceVariant,
-                                        )
-                                    }
-                                    TextButton(onClick = { onUnpin(message) }) {
-                                        Text("Unpin")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    3 -> {
-                        item(key = "wallpaper-picker") {
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .background(colours.surface.copy(alpha = 0.56f))
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Text("Chat wallpaper", style = type.titleMedium, color = colours.onBackground)
-                                Text(
-                                    "Saved only for this conversation on this device.",
-                                    style = type.bodyMedium,
-                                    color = colours.onSurfaceVariant,
+                // Active tab content with smooth directional transition
+                item(key = "profile-tab-content") {
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            val forward = targetState > initialState
+                            (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { if (forward) it / 8 else -it / 8 })
+                                .togetherWith(
+                                    fadeOut(tween(140)) + slideOutHorizontally(tween(220)) { if (forward) -it / 8 else it / 8 },
                                 )
-                                val night = colours.background.red < 0.35f
-                                val options = listOf<String?>(null) + wallpaperPresets.map { it.id }
-                                options.chunked(3).forEach { row ->
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        row.forEach { presetId ->
-                                            val isSelected = (presetId == null && wallpaper is ChatWallpaper.Default) ||
-                                                (wallpaper is ChatWallpaper.Preset && wallpaper.id == presetId)
-                                            val preset = wallpaperPresets.firstOrNull { it.id == presetId }
-                                            Column(
-                                                Modifier.weight(1f)
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .border(
-                                                        width = if (isSelected) 2.dp else 1.dp,
-                                                        color = if (isSelected) colours.primary else colours.outlineVariant.copy(alpha = 0.5f),
-                                                        shape = RoundedCornerShape(16.dp),
-                                                    )
-                                                    .clickable { onSelectWallpaperPreset(presetId) }
-                                                    .padding(4.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
+                        },
+                        label = "Profile tab switch",
+                    ) { tab ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            when (tab) {
+                                0 -> {
+                                    if (links.isEmpty()) {
+                                        EmptyTabCard(Symbol.Link, "No links shared yet", "Links sent in this conversation will appear here.")
+                                    } else {
+                                        links.forEach { link ->
+                                            Row(
+                                                Modifier.fillMaxWidth()
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .background(colours.surface.copy(alpha = 0.56f))
+                                                    .clickable { onOpenLink(link.normalizedUrl) }
+                                                    .padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Box(
-                                                    Modifier.fillMaxWidth().height(54.dp)
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .background(
-                                                            if (preset != null) {
-                                                                Brush.linearGradient(if (night) preset.darkColors else preset.lightColors)
-                                                            } else {
-                                                                Brush.linearGradient(listOf(colours.background, colours.surface))
-                                                            },
-                                                        ),
+                                                    Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                                                        .background(colours.primary.copy(alpha = 0.16f)),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    if (isSelected) {
-                                                        Box(
-                                                            Modifier.size(24.dp).clip(CircleShape).background(colours.primary),
-                                                            contentAlignment = Alignment.Center,
-                                                        ) {
-                                                            Glyph(Symbol.Check, "Selected", colours.onPrimary, size = 14.dp)
-                                                        }
+                                                    Glyph(Symbol.Link, null, colours.primary, size = 18.dp)
+                                                }
+                                                Spacer(Modifier.width(12.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(link.host, style = type.titleMedium, color = colours.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(link.url, style = type.bodyMedium, color = colours.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    if (link.snippet.isNotBlank() && link.snippet != link.url) {
+                                                        Text(link.snippet, style = type.labelMedium, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     }
                                                 }
-                                                Text(
-                                                    preset?.label ?: "Default",
-                                                    style = type.labelMedium,
-                                                    color = colours.onBackground,
-                                                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                            }
+                                        }
+                                    }
+                                }
+                                1 -> {
+                                    if (attachments.isEmpty()) {
+                                        EmptyTabCard(Symbol.Gallery, "No attachments yet", "Photos shared in this conversation will appear here.")
+                                    } else {
+                                        attachments.chunked(3).forEachIndexed { rowIndex, rowItems ->
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                rowItems.forEachIndexed { colIndex, attachment ->
+                                                    val globalIndex = rowIndex * 3 + colIndex
+                                                    Box(
+                                                        Modifier.weight(1f).aspectRatio(1f)
+                                                            .clip(RoundedCornerShape(14.dp))
+                                                            .background(colours.surface.copy(alpha = 0.56f))
+                                                            .clickable { onOpenAttachment(attachments, globalIndex) },
+                                                    ) {
+                                                        ProfileThumbnail(ContentUris.withAppendedId(profileMediaParts, attachment.partId))
+                                                    }
+                                                }
+                                                repeat(3 - rowItems.size) {
+                                                    Spacer(Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                2 -> {
+                                    if (pinnedMessages.isEmpty()) {
+                                        EmptyTabCard(Symbol.Pin, "No pinned messages", "Press and hold any message to pin it locally.")
+                                    } else {
+                                        pinnedMessages.forEach { message ->
+                                            Row(
+                                                Modifier.fillMaxWidth()
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .background(colours.surface.copy(alpha = 0.56f))
+                                                    .clickable { onJumpToPinned(message) }
+                                                    .padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(
+                                                    Modifier.size(38.dp).clip(CircleShape)
+                                                        .background(colours.primary.copy(alpha = 0.16f)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Glyph(Symbol.Pin, null, colours.primary, size = 18.dp)
+                                                }
+                                                Spacer(Modifier.width(12.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        if (message.captionlessMedia && message.imageParts.isNotEmpty()) "Photo" else message.body,
+                                                        style = type.bodyLarge,
+                                                        color = colours.onBackground,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        if (message.outgoing) "You" else "Contact",
+                                                        style = type.labelMedium,
+                                                        color = colours.onSurfaceVariant,
+                                                    )
+                                                }
+                                                TextButton(onClick = { onUnpin(message) }) {
+                                                    Text("Unpin")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                3 -> {
+                                    Column(
+                                        Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(24.dp))
+                                            .background(colours.surface.copy(alpha = 0.56f))
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Text("Chat wallpaper", style = type.titleMedium, color = colours.onBackground)
+                                        Text(
+                                            "Saved only for this conversation on this device.",
+                                            style = type.bodyMedium,
+                                            color = colours.onSurfaceVariant,
+                                        )
+                                        val night = colours.background.red < 0.35f
+                                        val options = listOf<String?>(null) + wallpaperPresets.map { it.id }
+                                        options.chunked(3).forEach { row ->
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                row.forEach { presetId ->
+                                                    val isSelected = (presetId == null && wallpaper is ChatWallpaper.Default) ||
+                                                        (wallpaper is ChatWallpaper.Preset && wallpaper.id == presetId)
+                                                    val preset = wallpaperPresets.firstOrNull { it.id == presetId }
+                                                    val borderColour by animateColorAsState(
+                                                        targetValue = if (isSelected) colours.primary else colours.outlineVariant.copy(alpha = 0.5f),
+                                                        animationSpec = tween(220),
+                                                        label = "Swatch border",
+                                                    )
+                                                    Column(
+                                                        Modifier.weight(1f)
+                                                            .clip(RoundedCornerShape(16.dp))
+                                                            .border(
+                                                                width = if (isSelected) 2.dp else 1.dp,
+                                                                color = borderColour,
+                                                                shape = RoundedCornerShape(16.dp),
+                                                            )
+                                                            .clickable { onSelectWallpaperPreset(presetId) }
+                                                            .padding(4.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                    ) {
+                                                        Box(
+                                                            Modifier.fillMaxWidth().height(54.dp)
+                                                                .clip(RoundedCornerShape(12.dp))
+                                                                .background(
+                                                                    if (preset != null) {
+                                                                        Brush.linearGradient(if (night) preset.darkColors else preset.lightColors)
+                                                                    } else {
+                                                                        Brush.linearGradient(listOf(colours.background, colours.surface))
+                                                                    },
+                                                                ),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            androidx.compose.animation.AnimatedVisibility(
+                                                                visible = isSelected,
+                                                                enter = scaleIn(initialScale = 0.5f) + fadeIn(),
+                                                                exit = scaleOut(targetScale = 0.5f) + fadeOut(),
+                                                            ) {
+                                                                Box(
+                                                                    Modifier.size(24.dp).clip(CircleShape).background(colours.primary),
+                                                                    contentAlignment = Alignment.Center,
+                                                                ) {
+                                                                    Glyph(Symbol.Check, "Selected", colours.onPrimary, size = 14.dp)
+                                                                }
+                                                            }
+                                                        }
+                                                        Text(
+                                                            preset?.label ?: "Default",
+                                                            style = type.labelMedium,
+                                                            color = colours.onBackground,
+                                                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                                            }
+                                        }
+                                        if (wallpaper is ChatWallpaper.Photo && wallpaperPhoto != null) {
+                                            Box(
+                                                Modifier.fillMaxWidth().height(110.dp)
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .border(2.dp, colours.primary, RoundedCornerShape(16.dp)),
+                                            ) {
+                                                Image(
+                                                    remember(wallpaperPhoto) { wallpaperPhoto.asImageBitmap() },
+                                                    "Current chat wallpaper",
+                                                    Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop,
+                                                    filterQuality = FilterQuality.High,
                                                 )
                                             }
                                         }
-                                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                                    }
-                                }
-                                if (wallpaper is ChatWallpaper.Photo && wallpaperPhoto != null) {
-                                    Box(
-                                        Modifier.fillMaxWidth().height(110.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .border(2.dp, colours.primary, RoundedCornerShape(16.dp)),
-                                    ) {
-                                        Image(
-                                            remember(wallpaperPhoto) { wallpaperPhoto.asImageBitmap() },
-                                            "Current chat wallpaper",
-                                            Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop,
-                                        )
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    GlassSurface(input, onClick = onPickWallpaperPhoto) {
-                                        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Glyph(Symbol.Wallpaper, null, colours.primary, size = 18.dp)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("Choose photo", style = type.labelMedium, color = colours.onBackground)
-                                        }
-                                    }
-                                    if (wallpaper !is ChatWallpaper.Default) {
-                                        GlassSurface(input, onClick = onClearWallpaper) {
-                                            Text("Reset", style = type.labelMedium, color = colours.error, modifier = Modifier.padding(horizontal = 14.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            GlassSurface(backdropInput, onClick = onPickWallpaperPhoto) {
+                                                Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Glyph(Symbol.Wallpaper, null, colours.primary, size = 18.dp)
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text("Choose photo", style = type.labelMedium, color = colours.onBackground)
+                                                }
+                                            }
+                                            if (wallpaper !is ChatWallpaper.Default) {
+                                                GlassSurface(backdropInput, onClick = onClearWallpaper) {
+                                                    Text("Reset", style = type.labelMedium, color = colours.error, modifier = Modifier.padding(horizontal = 14.dp))
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -544,7 +590,7 @@ internal fun ConversationProfile(
                 .padding(start = 24.dp, end = 24.dp, top = 17.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassSurface(input, Modifier.size(49.dp), onClick = onBack) {
+            GlassSurface(scrollInput, Modifier.size(49.dp), onClick = onBack) {
                 Glyph(Symbol.Back, "Back")
             }
             Spacer(Modifier.width(13.dp))
@@ -630,6 +676,7 @@ private fun ProfileAvatar(conversation: Conversation, title: String, photo: Bitm
                 if (',' in conversation.address) "Group photo" else "Contact photo",
                 Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
             )
         } else {
             val ink = Color(0xFF13293B)

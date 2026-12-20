@@ -1,8 +1,19 @@
 package dev.glissend.ui
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -36,6 +47,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -127,13 +139,19 @@ internal fun Composer(
                 }
             }
         }
-        if (photo != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(CircleShape)) {
-                    DraftMmsImage(photo)
+        AnimatedVisibility(
+            visible = photo != null,
+            enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(150)) + fadeOut(tween(120)),
+        ) {
+            if (photo != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).clip(CircleShape)) {
+                        DraftMmsImage(photo)
+                    }
+                    Text("Photo attached", Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium)
+                    TextButton(enabled = !sending, onClick = { editor.photo = null }) { Text("Remove photo") }
                 }
-                Text("Photo attached", Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium)
-                TextButton(enabled = !sending, onClick = { editor.photo = null }) { Text("Remove photo") }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -149,16 +167,37 @@ internal fun Composer(
                 placeholder = if (compact) "Message" else "Text message",
                 inputTransformation = FreezeComposerInput.takeIf { sending },
             )
+            val sendBg by animateColorAsState(
+                targetValue = colours.primary.copy(alpha = if (canSend) 1f else 0.3f),
+                animationSpec = tween(200),
+                label = "Send background",
+            )
+            val sendInteraction = remember { MutableInteractionSource() }
+            val sendPressed by sendInteraction.collectIsPressedAsState()
+            val sendScale by animateFloatAsState(
+                targetValue = if (sendPressed && canSend) 0.88f else 1f,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = 480f),
+                label = "Send scale",
+            )
             Box(
-                Modifier.size(48.dp).clip(CircleShape)
-                    .background(colours.primary.copy(alpha = if (canSend) 1f else 0.3f))
-                    .clickable(enabled = canSend) {
+                Modifier.size(48.dp)
+                    .graphicsLayer {
+                        scaleX = sendScale
+                        scaleY = sendScale
+                    }
+                    .clip(CircleShape)
+                    .background(sendBg)
+                    .clickable(interactionSource = sendInteraction, indication = null, enabled = canSend) {
                         onSend(recipient, body.text.toString(), keyboardVisible)
                     },
                 contentAlignment = Alignment.Center,
             ) { Glyph(Symbol.Send, sendLabel, colours.onPrimary) }
         }
-        if (mms) {
+        AnimatedVisibility(
+            visible = mms,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
             Text(
                 if (group) "Group MMS" else "MMS",
                 Modifier.padding(start = 4.dp, bottom = 5.dp),
@@ -166,8 +205,14 @@ internal fun Composer(
                 style = MaterialTheme.typography.labelMedium,
             )
         }
-        if (error != null) {
-            Text(error, Modifier.padding(start = 4.dp, bottom = 5.dp), color = colours.error, style = MaterialTheme.typography.bodyMedium)
+        AnimatedVisibility(
+            visible = error != null,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            if (error != null) {
+                Text(error, Modifier.padding(start = 4.dp, bottom = 5.dp), color = colours.error, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

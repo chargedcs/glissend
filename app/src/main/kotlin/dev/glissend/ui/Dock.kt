@@ -3,6 +3,7 @@ package dev.glissend.ui
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -14,11 +15,13 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,10 +56,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -127,26 +132,61 @@ internal fun LiquidDock(
         spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
     }
 
-    val dockBackdropTint = colours.surface.copy(alpha = if (compact) 0.86f else 0.78f)
-    val dockTint = colours.surface.copy(alpha = if (compact) 0.78f else 0.68f)
-    val outerCapsuleStyle = remember(dockTint) {
+    val isFrosted = LocalGlassAppearance.current == GlassAppearance.Frosted
+    val isDark = colours.background.luminance() < 0.5f
+    val dockBackdropTint by animateColorAsState(
+        targetValue = when {
+            isFrosted -> {
+                if (isDark) lerp(colours.surface, colours.onSurface, 0.14f).copy(alpha = 0.88f)
+                else lerp(colours.surface, colours.primary, 0.06f).copy(alpha = 0.88f)
+            }
+            else -> Color.Transparent
+        },
+        animationSpec = tween(260),
+        label = "Dock backing",
+    )
+    val dockTint = when {
+        isFrosted -> colours.surface.copy(alpha = if (compact) 0.72f else 0.60f)
+        else -> colours.surface.copy(alpha = if (compact) 0.50f else 0.34f)
+    }
+    val dockBorder = remember(isFrosted, isDark, colours.outlineVariant) {
+        if (isFrosted) {
+            val edge = if (isDark) Color.White.copy(alpha = 0.14f) else colours.outlineVariant.copy(alpha = 0.46f)
+            Brush.linearGradient(listOf(edge, edge))
+        } else null
+    }
+    val outerCapsuleStyle = remember(dockTint, isFrosted) {
         GlassStyle.regular.then {
             shape(GlassPill)
             surfaceProfile(SurfaceProfile.Squircle)
             tint(dockTint)
-            optics {
-                copy(
-                    blurRadius = OpticalSizeValue.Fixed(18.dp),
-                    refractionDisplacement = 24.dp,
-                    refractionProfile = RefractionProfile.Edge(18.dp),
-                    refractionStrength = 0.78f,
-                )
+            if (isFrosted) {
+                optics {
+                    copy(
+                        blurRadius = OpticalSizeValue.Fixed(32.dp),
+                        refractionDisplacement = 8.dp,
+                        refractionProfile = RefractionProfile.Edge(8.dp),
+                        refractionStrength = 0.28f,
+                    )
+                }
+                specularIntensity(0.20f)
+                ambientResponse(0.10f)
+                chromaticAberrationStrength(0f)
+                edgeShadow(Color.Black.copy(alpha = 0.18f))
+            } else {
+                optics {
+                    copy(
+                        refractionDisplacement = 26.dp,
+                        refractionProfile = RefractionProfile.Edge(20.dp),
+                        refractionStrength = 0.84f,
+                    )
+                }
+                chromaticAberrationMode(ChromaticAberrationMode.Simple)
+                chromaticAberrationStrength(0.10f)
+                specularIntensity(0.64f)
+                ambientResponse(0.26f)
+                edgeShadow(Color.Black.copy(alpha = 0.24f))
             }
-            chromaticAberrationMode(ChromaticAberrationMode.Simple)
-            chromaticAberrationStrength(0.08f)
-            specularIntensity(0.56f)
-            ambientResponse(0.24f)
-            edgeShadow(Color.Black.copy(alpha = 0.24f))
             hovered { lightingIntensity(0.55f) }
             focused { lightingIntensity(0.55f) }
             pressed {
@@ -155,30 +195,44 @@ internal fun LiquidDock(
                     fromSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow),
                 ) {
                     lightingIntensity(0.88f)
-                    refractionMultiplier(1.12f)
+                    refractionMultiplier(if (isFrosted) 1.04f else 1.14f)
                     whitePointDelta(0.05f)
                 }
             }
         }
     }
-    val searchOrbStyle = remember(dockTint) {
+    val searchOrbStyle = remember(dockTint, isFrosted) {
         GlassStyle.regular.then {
             shape(GlassPill)
             surfaceProfile(SurfaceProfile.Squircle)
             tint(dockTint)
-            optics {
-                copy(
-                    blurRadius = OpticalSizeValue.Fixed(18.dp),
-                    refractionDisplacement = 26.dp,
-                    refractionProfile = RefractionProfile.Edge(20.dp),
-                    refractionStrength = 0.82f,
-                )
+            if (isFrosted) {
+                optics {
+                    copy(
+                        blurRadius = OpticalSizeValue.Fixed(32.dp),
+                        refractionDisplacement = 8.dp,
+                        refractionProfile = RefractionProfile.Edge(8.dp),
+                        refractionStrength = 0.28f,
+                    )
+                }
+                specularIntensity(0.22f)
+                ambientResponse(0.10f)
+                chromaticAberrationStrength(0f)
+                edgeShadow(Color.Black.copy(alpha = 0.18f))
+            } else {
+                optics {
+                    copy(
+                        refractionDisplacement = 28.dp,
+                        refractionProfile = RefractionProfile.Edge(20.dp),
+                        refractionStrength = 0.86f,
+                    )
+                }
+                chromaticAberrationMode(ChromaticAberrationMode.Simple)
+                chromaticAberrationStrength(0.10f)
+                specularIntensity(0.66f)
+                ambientResponse(0.28f)
+                edgeShadow(Color.Black.copy(alpha = 0.24f))
             }
-            chromaticAberrationMode(ChromaticAberrationMode.Simple)
-            chromaticAberrationStrength(0.10f)
-            specularIntensity(0.62f)
-            ambientResponse(0.28f)
-            edgeShadow(Color.Black.copy(alpha = 0.24f))
             hovered { lightingIntensity(0.65f) }
             focused { lightingIntensity(0.60f) }
             pressed {
@@ -188,7 +242,7 @@ internal fun LiquidDock(
                 ) {
                     scale(0.92f)
                     lightingIntensity(0.96f)
-                    refractionMultiplier(1.20f)
+                    refractionMultiplier(if (isFrosted) 1.05f else 1.22f)
                     whitePointDelta(0.08f)
                 }
             }
@@ -334,6 +388,7 @@ internal fun LiquidDock(
                     )
                     .clip(GlassPill)
                     .background(dockBackdropTint)
+                    .then(if (dockBorder != null) Modifier.border(0.9.dp, dockBorder, GlassPill) else Modifier)
                     .padding(start = 18.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -346,9 +401,21 @@ internal fun LiquidDock(
                     placeholder = searchPlaceholder,
                     placeholderColour = colours.onSurface.copy(alpha = 0.78f),
                 )
+                val closeInteraction = remember { MutableInteractionSource() }
+                val closePressed by closeInteraction.collectIsPressedAsState()
+                val closeScale by animateFloatAsState(
+                    targetValue = if (closePressed) 0.88f else 1f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+                    label = "Search close scale",
+                )
                 Box(
-                    Modifier.size(48.dp).clip(CircleShape)
-                        .clickable {
+                    Modifier.size(48.dp)
+                        .graphicsLayer {
+                            scaleX = closeScale
+                            scaleY = closeScale
+                        }
+                        .clip(CircleShape)
+                        .clickable(interactionSource = closeInteraction, indication = null) {
                             queryState.clearText()
                             onCloseSearch()
                         },
@@ -376,6 +443,7 @@ internal fun LiquidDock(
                         )
                         .clip(GlassPill)
                         .background(dockBackdropTint)
+                        .then(if (dockBorder != null) Modifier.border(0.9.dp, dockBorder, GlassPill) else Modifier)
                         .padding(4.dp)
                         .onSizeChanged { trackWidthPx = it.width }
                         .pointerInput(tabCount) {
@@ -603,7 +671,8 @@ internal fun LiquidDock(
                             groupKey = "search-bar",
                         )
                         .clip(GlassPill)
-                        .background(dockBackdropTint),
+                        .background(dockBackdropTint)
+                        .then(if (dockBorder != null) Modifier.border(0.9.dp, dockBorder, GlassPill) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     Glyph(Symbol.Search, "Search", colours.onBackground, size = 23.dp)

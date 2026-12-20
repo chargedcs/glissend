@@ -6,6 +6,9 @@ import android.net.Uri
 import android.provider.Telephony.Mms
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -16,6 +19,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -39,6 +44,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,10 +53,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +69,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -81,6 +90,7 @@ internal fun MmsImages(
     onLongPress: (() -> Unit)? = null,
 ) {
     val colours = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
     val maxWidthDp = minOf(248f, LocalConfiguration.current.screenWidthDp * 0.68f).dp
     val corner = RoundedCornerShape(20.dp)
 
@@ -91,15 +101,33 @@ internal fun MmsImages(
         val aspect = preview.aspectRatio.coerceIn(0.6f, 1.85f)
         val width = if (aspect >= 1f) maxWidthDp else (maxWidthDp * aspect).coerceAtLeast(148.dp)
         val height = (width / aspect).coerceIn(120.dp, 310.dp)
+        val photoInteraction = remember { MutableInteractionSource() }
+        val photoPressed by photoInteraction.collectIsPressedAsState()
+        val photoScale by animateFloatAsState(
+            targetValue = if (photoPressed) 0.96f else 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+            label = "Photo press scale",
+        )
 
         Box(
             Modifier.width(width).height(height)
+                .graphicsLayer {
+                    scaleX = photoScale
+                    scaleY = photoScale
+                }
                 .clip(corner)
                 .background(colours.surface.copy(alpha = 0.45f))
                 .border(0.6.dp, colours.outlineVariant.copy(alpha = 0.35f), corner)
                 .combinedClickable(
+                    interactionSource = photoInteraction,
+                    indication = null,
                     onClick = { onOpenViewer(0) },
-                    onLongClick = onLongPress,
+                    onLongClick = onLongPress?.let { lp ->
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            lp()
+                        }
+                    },
                 )
                 .semantics { contentDescription = "Open image attachment" },
             contentAlignment = Alignment.Center,
@@ -184,13 +212,14 @@ internal fun FullScreenImageViewer(
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
+    val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(
         initialPage = request.initialIndex.coerceIn(0, (request.partIds.size - 1).coerceAtLeast(0)),
         pageCount = { request.partIds.size },
     )
     var chromeVisible by remember { mutableStateOf(true) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    val backdropAlpha = (1f - kotlin.math.abs(dragOffsetY) / 700f).coerceIn(0.25f, 1f)
+    val dragOffsetY = remember { Animatable(0f) }
+    val backdropAlpha = (1f - kotlin.math.abs(dragOffsetY.value) / 700f).coerceIn(0.25f, 1f)
     val haze = rememberHazeState()
     val input = remember(haze) {
         HazeInput.Sources(state = haze, retention = HazeSourceRetention.ClearWhenUnavailable)
@@ -206,7 +235,7 @@ internal fun FullScreenImageViewer(
             val part = request.partIds[page]
             val uri = remember(part) { ContentUris.withAppendedId(mediaParts, part) }
             val preview = rememberPreview(uri, 1920)
-            var scale by remember(page) { mutableFloatStateOf(1f) }
+            val scale = remember(page) { Animatable(1f) }
             var offsetX by remember(page) { mutableFloatStateOf(0f) }
             var offsetY by remember(page) { mutableFloatStateOf(0f) }
 
@@ -216,20 +245,22 @@ internal fun FullScreenImageViewer(
                         detectTapGestures(
                             onTap = { chromeVisible = !chromeVisible },
                             onDoubleTap = {
-                                if (scale > 1.2f) {
-                                    scale = 1f
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                } else {
-                                    scale = 2.5f
+                                scope.launch {
+                                    if (scale.value > 1.2f) {
+                                        offsetX = 0f
+                                        offsetY = 0f
+                                        scale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                                    } else {
+                                        scale.animateTo(2.5f, spring(dampingRatio = 0.74f, stiffness = 380f))
+                                    }
                                 }
                             },
                         )
                     }
                     .pointerInput(page) {
                         detectTransformGestures { _, pan, zoom, _ ->
-                            val next = (scale * zoom).coerceIn(1f, 4f)
-                            scale = next
+                            val next = (scale.value * zoom).coerceIn(1f, 4f)
+                            scope.launch { scale.snapTo(next) }
                             if (next > 1f) {
                                 val maxX = (size.width * (next - 1f)) / 2f
                                 val maxY = (size.height * (next - 1f)) / 2f
@@ -241,23 +272,31 @@ internal fun FullScreenImageViewer(
                             }
                         }
                     }
-                    .pointerInput(page, scale) {
-                        if (scale <= 1.02f) {
+                    .pointerInput(page, scale.value <= 1.02f) {
+                        if (scale.value <= 1.02f) {
                             detectVerticalDragGestures(
                                 onDragEnd = {
-                                    if (kotlin.math.abs(dragOffsetY) > 190f) onDismiss()
-                                    else dragOffsetY = 0f
+                                    if (kotlin.math.abs(dragOffsetY.value) > 190f) onDismiss()
+                                    else scope.launch {
+                                        dragOffsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 380f))
+                                    }
                                 },
-                                onDragCancel = { dragOffsetY = 0f },
-                                onVerticalDrag = { _, delta -> dragOffsetY += delta },
+                                onDragCancel = {
+                                    scope.launch {
+                                        dragOffsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 380f))
+                                    }
+                                },
+                                onVerticalDrag = { _, delta ->
+                                    scope.launch { dragOffsetY.snapTo(dragOffsetY.value + delta) }
+                                },
                             )
                         }
                     }
                     .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
+                        scaleX = scale.value
+                        scaleY = scale.value
                         translationX = offsetX
-                        translationY = offsetY + (if (scale <= 1.02f) dragOffsetY else 0f)
+                        translationY = offsetY + (if (scale.value <= 1.02f) dragOffsetY.value else 0f)
                     },
                 contentAlignment = Alignment.Center,
             ) {

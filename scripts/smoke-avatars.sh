@@ -135,7 +135,7 @@ import struct
 import sys
 image = sys.stdin.buffer.read()
 assert image.startswith(b"\x89PNG\r\n\x1a\n")
-assert struct.unpack_from(">II", image, 16) == (160, 160)
+assert struct.unpack_from(">II", image, 16) == (384, 384)
 '
 tap_text "$primary" Back
 tap_text "$primary" Back

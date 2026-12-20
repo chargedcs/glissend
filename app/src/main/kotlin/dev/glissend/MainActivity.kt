@@ -29,6 +29,7 @@ import dev.glissend.sms.isDefaultSms
 import dev.glissend.sms.pinKey
 import dev.glissend.sms.smsRoleChanges
 import dev.glissend.ui.Conversation
+import dev.glissend.ui.GlassAppearance
 import dev.glissend.ui.GlissendTheme
 import dev.glissend.ui.Inbox
 import dev.glissend.ui.TextMessage
@@ -60,12 +61,30 @@ class MainActivity : ComponentActivity() {
         val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
             var wallpaperAccent by remember { mutableStateOf(appearance.getBoolean("wallpaper_accent", false)) }
-            GlissendTheme(wallpaperAccent) {
+            var glassAppearance by remember {
+                mutableStateOf(
+                    if (appearance.getString("glass_style", "liquid") == "frosted") GlassAppearance.Frosted
+                    else GlassAppearance.Liquid,
+                )
+            }
+            val updateGlass: (GlassAppearance) -> Unit = { style ->
+                appearance.edit().putString("glass_style", if (style == GlassAppearance.Frosted) "frosted" else "liquid").apply()
+                glassAppearance = style
+            }
+            GlissendTheme(wallpaperAccent, glassAppearance) {
                 if (demo) LocalInbox(
                     wallpaperAccent = wallpaperAccent,
                     onWallpaperAccentChange = { enabled ->
                         appearance.edit().putBoolean("wallpaper_accent", enabled).apply()
                         wallpaperAccent = enabled
+                    },
+                    glassAppearance = glassAppearance,
+                    onGlassAppearanceChange = updateGlass,
+                    onOpenLink = { url ->
+                        val uri = Uri.parse(url)
+                        if (uri.scheme in listOf("http", "https")) {
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                        }
                     },
                 )
                 else LiveInbox(
@@ -75,6 +94,8 @@ class MainActivity : ComponentActivity() {
                         appearance.edit().putBoolean("wallpaper_accent", enabled).apply()
                         wallpaperAccent = enabled
                     },
+                    glassAppearance = glassAppearance,
+                    onGlassAppearanceChange = updateGlass,
                     hasRole = defaultSms,
                     available = available,
                     request = composeRequest,
@@ -165,6 +186,9 @@ class MainActivity : ComponentActivity() {
 private fun LocalInbox(
     wallpaperAccent: Boolean,
     onWallpaperAccentChange: (Boolean) -> Unit,
+    glassAppearance: GlassAppearance,
+    onGlassAppearanceChange: (GlassAppearance) -> Unit,
+    onOpenLink: (String) -> Unit,
 ) {
     var selected by remember { mutableStateOf<Conversation?>(null) }
     var composing by remember { mutableStateOf(false) }
@@ -208,6 +232,9 @@ private fun LocalInbox(
         },
         wallpaperAccent = wallpaperAccent,
         onWallpaperAccentChange = onWallpaperAccentChange,
+        glassAppearance = glassAppearance,
+        onGlassAppearanceChange = onGlassAppearanceChange,
+        onOpenLink = onOpenLink,
         showContactNames = demoNames,
         onChangeContactNames = { demoNames = it },
         showContactPhotos = demoPhotos,

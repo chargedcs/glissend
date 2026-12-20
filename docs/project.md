@@ -191,6 +191,25 @@ The Android 13 settings fixture verified that both accent choices survive a rest
 - Verified an unlocked heads-up notification banner visually on the Home screen showing the sender and message preview on the `incoming_messages` channel (`mImportance=4`, legacy `incoming_sms` deleted).
 - Visually reviewed dark, light, scrolled dock, expanded Search, Contacts, Settings, Wallpaper theme (confirming zero green/teal background glow), thread reaction badges, long-press action overlay, profile tabs, and wallpaper swatch captures at normal font scale (`1.0`).
 
+## Glissend 0.2.1
+
+- **Profile pill bar**: Upgraded `GlassSegmentedTabs` into a `56.dp` floating glass capsule (`5.dp` inner inset) with a luminous gradient rim, persistent active pill capsule, and a moving refractive lens droplet across `Links`, `Media`, `Pinned`, and `Wallpaper`. Fixed the Haze self-capture issue by wrapping only the sibling `Atmosphere` backdrop behind the scrolling list.
+- **Contacts editor launch**: Updated `onEditContact` to use the activity context with proper `setDataAndType(lookup, Contacts.CONTENT_ITEM_TYPE)` on `ACTION_EDIT` (falling back to `ACTION_VIEW`), and `Intents.Insert.ACTION` (falling back to `ACTION_INSERT_OR_EDIT`) for unsaved numbers. `ContactNames.contactLookupUri` now prefers `PhoneLookup.CONTACT_ID`, and launch failures surface directly inside the profile header.
+- **Settings About section**: Added an `About` card at the bottom of Settings displaying `Glissend 0.2.1`, the Unlicense / third-party notices summary, and a clickable `Source code` row opening `https://github.com/chargedcs/glissend`.
+- **Consistent top bar alignment**: Locked the main top bar row to `heightIn(min = 49.dp)` and animated the Compose orb inside its slot with `AnimatedVisibility` so the `Glissend` pill keeps identical vertical bounds across `Chats`, `Contacts`, and `Settings`.
+- **Frosted & Liquid glass toggle**: Added a persisted `Glass style` setting switching in place between `Liquid glass` (clear edge refraction and chromatic dispersion) and `Frosted glass` (velvety satin blur with animated surface backing and softer rims).
+- **Motion & tactile polish**: Added choreographed enter/exit animations, staggered emoji entrance, elastic press bounce, and `HapticFeedbackType.LongPress` feedback on the long-press reaction/action overlay, plus tactile spring press scaling on dock controls, rows, settings items, and composer actions. Animated theme colour transitions, inline photo/error reveals, and spring-backed full-screen image zoom/drag snap-back.
+- **Crisp high-resolution avatars**: Preferred `PHOTO_URI` (falling back to `PHOTO_THUMBNAIL_URI`) for Android contact photos and notification senders, raised cached group avatar size from `160 px` to `384 px`, and enabled `FilterQuality.High` on avatar and wallpaper images.
+- **Scroll-edge scrim refinement**: Moved top and bottom scroll-edge gradients inside `hazeSource(haze)` so glass controls sample the faded backdrop without garbled glyph refraction or row slicing against the expanded search bar and keyboard edge.
+
+### Verification
+
+- Offline debug and release builds, `lintDebug`, `lintRelease`, R8 shrinking, and `bash scripts/verify-release.sh` passed with zero added permissions, the unchanged export allowlist, and packaged licence notices intact.
+- Passed on the disposable API 36 emulator (`emulator-5554`, host GPU): `smoke-ui.sh` (default and `--large-text` at 320 dp / 200% font scale), `smoke-settings.sh` (updated to verify `Glass style` persistence and the `About` card), `smoke-avatars.sh` (updated to verify `384 × 384` group photos), `smoke-delete.sh --message`, and `smoke-features.sh`.
+- Verified pixel-identical `Glissend` pill bounds across `Chats`, `Contacts`, and `Settings` (`[176, 221, 348, 272]`).
+- Verified Android Contacts editor launches cleanly inside Glissend's task stack (`com.android.contacts/.activities.ContactEditorActivity`) for both a saved synthetic contact and an unsaved phone number.
+- Visually inspected dark and light captures across `Liquid glass` and `Frosted glass`, expanded Search, `Settings` / `About`, Conversation Profile pill bar, and the long-press reaction/action overlay (`v6-*.png` and `v5-05-action-overlay-liquid.png`).
+
 ## Dual-SIM compatibility
 
 The 0.1 release supports one active SIM. Dual-SIM messaging remains unsupported, including per-message SIM selection and validated SMS or MMS routing with two active subscriptions.

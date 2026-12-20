@@ -1,5 +1,7 @@
 package dev.glissend.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -9,6 +11,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -46,10 +49,17 @@ private val Day = lightColorScheme(
     error = Color(0xFFB3261E),
 )
 
+internal enum class GlassAppearance { Liquid, Frosted }
+
 internal val LocalWallpaperTheme = staticCompositionLocalOf { false }
+internal val LocalGlassAppearance = staticCompositionLocalOf { GlassAppearance.Liquid }
 
 @Composable
-internal fun GlissendTheme(wallpaperAccent: Boolean, content: @Composable () -> Unit) {
+internal fun GlissendTheme(
+    wallpaperAccent: Boolean,
+    glassAppearance: GlassAppearance = GlassAppearance.Liquid,
+    content: @Composable () -> Unit,
+) {
     val typography = remember {
         Typography(
             displaySmall = inter(41, 46, 665, 32f, -1.5f),
@@ -62,14 +72,34 @@ internal fun GlissendTheme(wallpaperAccent: Boolean, content: @Composable () -> 
     }
     val dark = isSystemInDarkTheme()
     val base = if (dark) Night else Day
-    val colours = if (wallpaperAccent) {
+    val target = if (wallpaperAccent) {
         val context = LocalContext.current
         val configuration = LocalConfiguration.current
         remember(context, configuration, dark) {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
     } else base
-    CompositionLocalProvider(LocalWallpaperTheme provides wallpaperAccent) {
+    val animSpec = remember { tween<Color>(260) }
+    val primary by animateColorAsState(target.primary, animSpec, label = "Theme primary")
+    val onPrimary by animateColorAsState(target.onPrimary, animSpec, label = "Theme onPrimary")
+    val background by animateColorAsState(target.background, animSpec, label = "Theme background")
+    val surface by animateColorAsState(target.surface, animSpec, label = "Theme surface")
+    val primaryContainer by animateColorAsState(target.primaryContainer, animSpec, label = "Theme primaryContainer")
+    val tertiaryContainer by animateColorAsState(target.tertiaryContainer, animSpec, label = "Theme tertiaryContainer")
+    val colours = remember(target, primary, onPrimary, background, surface, primaryContainer, tertiaryContainer) {
+        target.copy(
+            primary = primary,
+            onPrimary = onPrimary,
+            background = background,
+            surface = surface,
+            primaryContainer = primaryContainer,
+            tertiaryContainer = tertiaryContainer,
+        )
+    }
+    CompositionLocalProvider(
+        LocalWallpaperTheme provides wallpaperAccent,
+        LocalGlassAppearance provides glassAppearance,
+    ) {
         MaterialTheme(colorScheme = colours, typography = typography, content = content)
     }
 }

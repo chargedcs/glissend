@@ -65,6 +65,7 @@ internal class ContactNames(private val resolver: ContentResolver, private val c
             Phone.LOOKUP_KEY,
             Phone.DISPLAY_NAME_PRIMARY,
             Phone.NUMBER,
+            Phone.PHOTO_URI,
             Phone.PHOTO_THUMBNAIL_URI,
         )
         val seen = mutableSetOf<String>()
@@ -87,7 +88,8 @@ internal class ContactNames(private val resolver: ContentResolver, private val c
                     val e164 = PhoneNumberUtils.formatNumberToE164(dialled, country) ?: dialled
                     val dedupeKey = "$contactId:$e164"
                     if (!seen.add(dedupeKey)) continue
-                    val photoUri = rows.getString(4)?.let(Uri::parse)
+                    val photoUri = (rows.getString(4)?.takeIf(String::isNotBlank)
+                        ?: rows.getString(5)?.takeIf(String::isNotBlank))?.let(Uri::parse)
                     results.add(ContactDirectoryEntry(contactId, lookupKey, name, rawNumber, photoUri))
                 }
             }
@@ -103,10 +105,11 @@ internal class ContactNames(private val resolver: ContentResolver, private val c
         val number = dialablePhoneNumber(address) ?: return@withContext null
         try {
             val uri = PhoneLookup.CONTENT_FILTER_URI.buildUpon().appendPath(number).build()
-            resolver.query(uri, arrayOf(PhoneLookup._ID, PhoneLookup.LOOKUP_KEY), null, null, null)?.use { rows ->
+            val columns = arrayOf(PhoneLookup.CONTACT_ID, PhoneLookup._ID, PhoneLookup.LOOKUP_KEY)
+            resolver.query(uri, columns, null, null, null)?.use { rows ->
                 if (!rows.moveToFirst()) return@use null
-                val id = rows.getLong(0)
-                val key = rows.getString(1) ?: return@use null
+                val id = if (!rows.isNull(0) && rows.getLong(0) > 0L) rows.getLong(0) else rows.getLong(1)
+                val key = rows.getString(2) ?: return@use null
                 ContactsContract.Contacts.getLookupUri(id, key)
             }
         } catch (_: SecurityException) {
@@ -191,7 +194,13 @@ private data class Contact(val name: String = "", val photo: Uri? = null)
 
 private fun lookupContact(resolver: ContentResolver, number: String, country: String): Contact = try {
     val uri = PhoneLookup.CONTENT_FILTER_URI.buildUpon().appendPath(number).build()
-    val columns = arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.NUMBER, PhoneLookup.PHOTO_THUMBNAIL_URI, PhoneLookup._ID)
+    val columns = arrayOf(
+        PhoneLookup.DISPLAY_NAME,
+        PhoneLookup.NUMBER,
+        PhoneLookup.PHOTO_URI,
+        PhoneLookup.PHOTO_THUMBNAIL_URI,
+        PhoneLookup._ID,
+    )
     resolver.query(uri, columns, null, null, null)?.use { rows ->
         var name = ""
         var photo: Uri? = null
@@ -205,10 +214,12 @@ private fun lookupContact(resolver: ContentResolver, number: String, country: St
             val candidate = rows.getString(0)?.trim().orEmpty()
             if (candidate.isNotEmpty() && name.isNotEmpty() && candidate != name) return@use Contact()
             if (candidate.isNotEmpty()) name = candidate
-            val candidateId = rows.getLong(3)
+            val candidateId = rows.getLong(4)
             if (id != null && id != candidateId) ambiguousPhoto = true
             id = candidateId
-            rows.getString(2)?.let { photo = Uri.parse(it) }
+            val chosenPhoto = rows.getString(2)?.takeIf(String::isNotBlank)
+                ?: rows.getString(3)?.takeIf(String::isNotBlank)
+            chosenPhoto?.let { photo = Uri.parse(it) }
         }
         Contact(name, photo.takeUnless { ambiguousPhoto })
     } ?: Contact()
