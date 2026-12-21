@@ -61,7 +61,7 @@ Glissend supports **Android 13 or later with one active SIM**. Dual-SIM messagin
 
 Install a signed APK, open Glissend, and choose **Set as default SMS app**. Android asks you to confirm the switch. Glissend reads existing SMS and MMS history directly from Android’s message storage.
 
-To build from source on x86-64 Linux with Nix, run these commands from the checkout.
+To build from source on x86-64 Linux with Nix (with [GlissUI](https://worktree.ca/charged/glissui) checked out beside this repository as `../glissui`, or published via `mavenLocal()`), run these commands from the checkout.
 
 ```sh
 nix develop
@@ -75,6 +75,7 @@ See the [development guide](docs/development.md) for the Android SDK, signing, a
 
 - **Source Code**: [worktree.ca/charged/glissend](https://worktree.ca/charged/glissend)
 - **Source Code (Mirror)**: [github.com/chargedcs/glissend](https://github.com/chargedcs/glissend)
+- **Shared UI Library (GlissUI)**: [worktree.ca/charged/glissui](https://worktree.ca/charged/glissui) ([GitHub mirror](https://github.com/chargedcs/glissui))
 - [Liquid Glass research](docs/liquid-glass.md) covers optics, animation, type, and renderer selection.
 - [Implementation and verification](docs/project.md) records accessibility checks, performance, and end-to-end SMS and MMS tests.
 - [Development guide](docs/development.md) explains the source layout, local build, and test fixtures.
