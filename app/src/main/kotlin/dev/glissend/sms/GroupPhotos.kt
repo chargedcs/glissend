@@ -5,33 +5,13 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.AtomicFile
+import dev.gliss.ui.avatarDecoding
+import dev.gliss.ui.readAvatar
 import dev.glissend.ui.Conversation
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
-
-internal val avatarDecoding = Dispatchers.IO.limitedParallelism(2)
-
-internal fun readAvatar(source: ImageDecoder.Source): Bitmap? = try {
-    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        val size = info.size
-        val ratio = (384f / maxOf(size.width, size.height)).coerceAtMost(1f)
-        decoder.setTargetSize(
-            (size.width * ratio).roundToInt().coerceAtLeast(1),
-            (size.height * ratio).roundToInt().coerceAtLeast(1),
-        )
-    }
-} catch (_: IOException) {
-    null
-} catch (_: SecurityException) {
-    null
-} catch (_: IllegalArgumentException) {
-    null
-}
 
 internal class GroupPhotos(private val context: Context) {
     private val directory = File(context.filesDir, "group-photos")

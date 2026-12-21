@@ -205,7 +205,7 @@ private fun resolveNotificationSender(
             } else null
             val icon = photoUri?.let {
                 runCatching {
-                    val bitmap = readAvatar(android.graphics.ImageDecoder.createSource(context.contentResolver, it))
+                    val bitmap = dev.gliss.ui.readAvatar(android.graphics.ImageDecoder.createSource(context.contentResolver, it))
                     bitmap?.let(Icon::createWithBitmap)
                 }.getOrNull()
             }

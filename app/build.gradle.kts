@@ -38,7 +38,5 @@ android {
 
 dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.compose.foundation:foundation:1.13.0")
-    implementation("androidx.compose.material3:material3:1.5.0")
-    implementation("dev.chrisbanes.haze:haze-glass:2.1.0")
+    implementation("dev.gliss:glissui:0.1.0")
 }

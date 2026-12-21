@@ -30,11 +30,7 @@ internal fun Context.isDefaultSms(): Boolean = getSystemService(RoleManager::cla
     it.isRoleAvailable(RoleManager.ROLE_SMS) && it.isRoleHeld(RoleManager.ROLE_SMS)
 } == true
 
-private val formattedPhone = Regex("[+0-9(). -]{2,40}")
-private val strippedPhone = Regex("\\+?[0-9]{2,20}")
-
-internal fun dialablePhoneNumber(address: String): String? =
-    address.takeIf(formattedPhone::matches)?.let(PhoneNumberUtils::stripSeparators)?.takeIf(strippedPhone::matches)
+internal fun dialablePhoneNumber(address: String): String? = dev.gliss.ui.dialablePhoneNumber(address)
 
 private val sendResultsLock = Any()
 internal val messageWriteLock = Any()

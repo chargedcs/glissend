@@ -1,6 +1,6 @@
 # Development
 
-Glissend is a single-module Kotlin and Jetpack Compose app.
+Glissend is a single-module Kotlin and Jetpack Compose app backed by the shared [GlissUI](../../glissui) design-system library (`dev.gliss:glissui:0.1.0`). When `../glissui` is checked out beside this repository, `settings.gradle.kts` automatically substitutes it as a Gradle composite build; otherwise it falls back to `mavenLocal()`. Override the path with `-PglissuiDir=<path>` or `GLISSUI_DIR`.
 
 | Path | Purpose |
 | --- | --- |

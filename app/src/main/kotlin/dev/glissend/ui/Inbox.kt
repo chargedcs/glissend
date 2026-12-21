@@ -119,6 +119,7 @@ import dev.glissend.sms.SharedLink
 import dev.glissend.sms.dialablePhoneNumber
 import dev.glissend.sms.pinKey
 import dev.glissend.sms.resolveThreadReactions
+import dev.glissend.sms.title
 import kotlinx.coroutines.delay
 
 internal data class Conversation(
@@ -814,35 +815,7 @@ internal fun Inbox(
 
 @Composable
 internal fun Atmosphere(modifier: Modifier) {
-    val colours = MaterialTheme.colorScheme
-    val wallpaperTheme = LocalWallpaperTheme.current
-    val night = colours.background.red < 0.35f
-    val top = if (wallpaperTheme) {
-        lerp(colours.background, colours.primaryContainer, if (night) 0.52f else 0.72f)
-    } else {
-        if (night) Color(0xFF1B4670) else Color(0xFFB0CDE7)
-    }
-    val lower = if (wallpaperTheme) {
-        lerp(colours.background, colours.tertiaryContainer, if (night) 0.45f else 0.65f)
-    } else {
-        if (night) Color(0xFF15534F) else Color(0xFFB5E5DF)
-    }
-    Box(modifier.drawWithCache {
-        val upperGlow = Brush.radialGradient(
-            listOf(top, Color.Transparent),
-            Offset(size.width * 0.88f, size.height * 0.07f),
-            size.width * 0.94f,
-        )
-        val lowerGlow = Brush.radialGradient(
-            listOf(lower, Color.Transparent),
-            Offset(size.width * 0.18f, size.height * 0.91f),
-            size.width * 0.9f,
-        )
-        onDrawBehind {
-            drawRect(upperGlow)
-            drawRect(lowerGlow)
-        }
-    })
+    dev.gliss.ui.Atmosphere(modifier)
 }
 
 @Composable
@@ -892,36 +865,15 @@ private fun ConversationRow(conversation: Conversation, title: String, compact: 
 
 @Composable
 private fun Avatar(conversation: Conversation, title: String, photo: Bitmap?, modifier: Modifier) {
-    val avatarKey = conversation.address.ifEmpty { conversation.title }
-    val hue = remember(avatarKey) {
-        listOf(Color(0xFF93D9CB), Color(0xFF99BCED), Color(0xFFCAB7EA), Color(0xFFFFCAA8), Color(0xFFA5D7EA))[
-            (avatarKey.hashCode() and Int.MAX_VALUE) % 5
-        ]
-    }
-    Box(
-        modifier.clip(CircleShape).background(Brush.linearGradient(listOf(hue, hue.copy(alpha = 0.61f)))),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (photo != null) {
-            val image = remember(photo) { photo.asImageBitmap() }
-            Image(
-                image,
-                if (',' in conversation.address) "Group photo" else "Contact photo",
-                Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.High,
-            )
-        } else {
-            val ink = Color(0xFF13293B)
-            if (conversation.address.isEmpty() || ',' in conversation.address) Glyph(Symbol.Contact, null, ink)
-            else {
-                val initials = remember(title) {
-                    title.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
-                }
-                Text(initials, color = ink, style = MaterialTheme.typography.titleMedium)
-            }
-        }
-    }
+    val isGroup = conversation.address.isEmpty() || ',' in conversation.address
+    dev.gliss.ui.AvatarCircle(
+        avatarKey = conversation.address.ifEmpty { conversation.title },
+        title = title,
+        photo = photo,
+        modifier = modifier,
+        fallbackToPersonGlyph = isGroup,
+        contentDescription = if (',' in conversation.address) "Group photo" else "Contact photo",
+    )
 }
 
 @Composable
@@ -1164,8 +1116,4 @@ private fun Thread(
 }
 
 @Composable
-private fun timeLabel(milliseconds: Long): String {
-    val now = System.currentTimeMillis()
-    return if (now - milliseconds in 0 until DateUtils.MINUTE_IN_MILLIS) "Just now"
-    else DateUtils.getRelativeTimeSpanString(milliseconds, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
-}
+private fun timeLabel(milliseconds: Long): String = dev.gliss.ui.relativeTimeLabel(milliseconds)

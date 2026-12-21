@@ -229,25 +229,15 @@ internal fun Field(
     placeholderColour: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     inputTransformation: InputTransformation? = null,
 ) {
-    val colours = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.bodyLarge
-    BasicTextField(
+    dev.gliss.ui.GlassField(
         state = state,
+        hint = hint,
+        modifier = modifier,
+        keyboardType = keyboardType,
+        singleLine = singleLine,
         enabled = enabled,
+        placeholder = placeholder,
+        placeholderColour = placeholderColour,
         inputTransformation = inputTransformation,
-        modifier = modifier.sizeIn(minHeight = 46.dp).semantics { contentDescription = hint },
-        textStyle = style.copy(color = colours.onSurface),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-        cursorBrush = SolidColor(colours.primary),
-        decorator = { input ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (state.text.isEmpty()) Text(
-                    placeholder, color = placeholderColour, style = style,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                input()
-            }
-        },
     )
 }
