@@ -6,12 +6,13 @@
 
 <p align="center">
   <strong>Android messaging in liquid glass.</strong><br>
-  Private, lightweight SMS and MMS with live refraction, switchable glass styles, and fluid motion.
+  Fast, private, FOSS SMS and MMS with live refraction, switchable glass styles, and fluid motion — part of <strong>Glissuite</strong>.
 </p>
 
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#privacy-by-design">Privacy</a> ·
+  <a href="#glissuite">Glissuite</a> ·
   <a href="#performance">Performance</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="docs/development.md">Development</a> ·
@@ -55,6 +56,10 @@
 
 Release optimization cut the baseline APK size by **88.4%**, from 27.34 MB. The current signed **0.2.2** release APK is **3.4 MB** (`3,514,560` bytes) with R8 shrinking enabled. Timing figures come from repeated runs on an Android 16 emulator with host OpenGL on a Radeon RX 7600 and a synthetic inbox. [Measurements and methodology](docs/project.md#release-size-and-performance)
 
+## Glissuite
+
+Glissend is part of **Glissuite** — a suite of fast, privacy-respecting FOSS Android apps with a unified liquid glass aesthetic — alongside [Glisscall](https://worktree.ca/charged/glisscall) ([GitHub mirror](https://github.com/chargedcs/glisscall)). Both apps share the [GlissUI](https://worktree.ca/charged/glissui) design-system backbone ([GitHub mirror](https://github.com/chargedcs/glissui), `dev.gliss:glissui:0.1.0`) for theme tokens, Inter Variable typography, Haze Glass 2.1.0 optics, floating dock physics, shared vector glyphs, contacts directory UI, and the Settings layout.
+
 ## Getting started
 
 Glissend supports **Android 13 or later with one active SIM**. Dual-SIM messaging is currently unsupported. [Compatibility and emulator findings](docs/project.md#dual-sim-compatibility)
@@ -76,6 +81,7 @@ See the [development guide](docs/development.md) for the Android SDK, signing, a
 - **Source Code**: [worktree.ca/charged/glissend](https://worktree.ca/charged/glissend)
 - **Source Code (Mirror)**: [github.com/chargedcs/glissend](https://github.com/chargedcs/glissend)
 - **Shared UI Library (GlissUI)**: [worktree.ca/charged/glissui](https://worktree.ca/charged/glissui) ([GitHub mirror](https://github.com/chargedcs/glissui))
+- **Companion App (Glisscall)**: [worktree.ca/charged/glisscall](https://worktree.ca/charged/glisscall) ([GitHub mirror](https://github.com/chargedcs/glisscall))
 - [Liquid Glass research](docs/liquid-glass.md) covers optics, animation, type, and renderer selection.
 - [Implementation and verification](docs/project.md) records accessibility checks, performance, and end-to-end SMS and MMS tests.
 - [Development guide](docs/development.md) explains the source layout, local build, and test fixtures.

@@ -1,5 +1,5 @@
 {
-  description = "Glissend Android build and emulator tools";
+  description = "Glissend (Glissuite) Android build and emulator tools";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/93a9ed0a866099a230ed5146a5bb7d16fd5c9b14";
 
